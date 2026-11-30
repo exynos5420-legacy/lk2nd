@@ -68,11 +68,18 @@ void _dputc(char c)
 #if WITH_DEBUG_LOG_BUF
 	log_putc(c);
 #endif
-	/* lk2nd's cont-splash fbcon owns the panel once display_init() ran */
-	if (fbcon_display())
-		fbcon_putc(c, 0);
-	else
+	/*
+	 * Until lk2nd's cont-splash fbcon takes the panel (display init), log
+	 * to the early panel console.  Afterwards the panel belongs to the
+	 * lk2nd menu; logs only go there with DEBUG_FBCON=1 (as upstream) and
+	 * are always in the RAM log ("fastboot oem log").
+	 */
+	if (!fbcon_display())
 		exynos_fbcon_putc(c);
+#if WITH_DEBUG_FBCON
+	else
+		fbcon_putc(c, 0);
+#endif
 }
 
 int dgetc(char *c, bool wait)

@@ -114,6 +114,7 @@ void lk2nd_device2nd_parse_cmdline(void)
 	char *args = strdup(lk2nd_dev.cmdline);
 	const char *panel = NULL;
 	const char *lcdid_adc = NULL;
+	const char *lcdtype = NULL;
 
 	for (arg = strtok_r(args, " ", &saveptr); arg;
 	     arg = strtok_r(NULL, " ", &saveptr)) {
@@ -131,6 +132,8 @@ void lk2nd_device2nd_parse_cmdline(void)
 			parse_arg(arg, "mdss_mdp.panel=", &panel);
 			parse_arg(arg, "mdss_mdp3.panel=", &panel);
 			parse_arg(arg, "lcdid_adc=", &lcdid_adc);
+			/* Samsung sboot (Exynos): panel variant number */
+			parse_arg(arg, "lcdtype=", &lcdtype);
 		}
 	}
 	free(args);
@@ -143,6 +146,14 @@ void lk2nd_device2nd_parse_cmdline(void)
 
 	if (panel && !parse_panel(&lk2nd_dev.panel, (char *)panel))
 		dprintf(CRITICAL, "Failed to parse panel parameter: %s\n", panel);
+	if (!panel && lcdtype) {
+		char *name = malloc(32);
+
+		if (name) {
+			snprintf(name, 32, "samsung-lcdtype-%s", lcdtype);
+			lk2nd_dev.panel.name = name;
+		}
+	}
 	if (lcdid_adc && !parse_sony_adc(&lk2nd_dev.panel, lcdid_adc))
 		dprintf(CRITICAL, "Failed to parse lcdid_adc parameter: %s\n", lcdid_adc);
 }

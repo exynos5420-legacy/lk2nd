@@ -17,9 +17,16 @@
 	 */
 	lk2nd,recovery-cmdline = "bootmode=2";
 
-	/* sboot hands over a FIMD video-mode panel (s6e8aa0, 800x1280) */
+	/*
+	 * sboot hands over a FIMD video-mode panel (S6E8AA0, 800x1280) and
+	 * names its variant with lcdtype= (-> "samsung-lcdtype-<n>").
+	 */
 	panel {
-		compatible = "samsung,s6e8aa0-wxga", "lk2nd,panel";
+		compatible = "samsung,s6e8aa0", "lk2nd,panel";
+
+		samsung-lcdtype-3 {
+			compatible = "samsung,s6e8aa0";
+		};
 	};
 
 	gpio-keys {

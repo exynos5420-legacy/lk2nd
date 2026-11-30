@@ -159,3 +159,14 @@ int emmc_recovery_init(void)
 void target_load_ssd_keystore(void)
 {
 }
+
+/* No msm-style panel cmdline: the kernel takes sboot's lcdtype / fb. */
+bool target_display_panel_node(char *pbuf, uint16_t buf_size)
+{
+	return false;
+}
+
+/* FIMD keeps scanning out sboot's window; the kernel takes it over. */
+void target_display_shutdown(void)
+{
+}

@@ -18,6 +18,10 @@ MEMSIZE := 0x01000000
 SCRATCH_ADDR := 0x48000000
 SCRATCH_SIZE := 0x10000000
 
+# aboot: run target_display_init() (lk2nd cont-splash on sboot's FIMD
+# window), which sets up fbcon for the lk2nd menu
+DEFINES += DISPLAY_SPLASH_SCREEN=1
+
 DEFINES += \
 	BASE_ADDR=$(BASE_ADDR) \
 	MEMSIZE=$(MEMSIZE) \
