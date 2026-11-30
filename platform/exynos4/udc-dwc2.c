@@ -47,9 +47,47 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 int exynos_i2c_xfer(unsigned bus, uint8_t chip, uint8_t *wbuf, unsigned wlen,
 		    uint8_t *rbuf, unsigned rlen);
 
+static int i2c5_read(uint8_t chip, uint8_t reg, uint8_t *val)
+{
+	return exynos_i2c_xfer(MUIC_I2C_BUS, chip, &reg, 1, val, 1);
+}
+
+static int i2c5_write(uint8_t chip, uint8_t reg, uint8_t val)
+{
+	uint8_t w[2] = { reg, val };
+
+	return exynos_i2c_xfer(MUIC_I2C_BUS, chip, w, 2, NULL, 0);
+}
+
+/*
+ * MAX8997 PMIC (i2c5 @0x66): the USB PHY rails.  Linux' dwc2 shutdown path
+ * (regulator_bulk_disable) switches them off and the PMIC keeps that over a
+ * warm reset; only a cold boot through sboot turns them on again.
+ * LDOxCTRL = 0x3B + (x - 1): [7:6] = 3 on, [5:0] = (mV - 800) / 50.
+ */
+#define MAX8997_I2C_ADDR	0x66
+#define MAX8997_LDOCTRL(x)	(0x3B + (x) - 1)
+
+static void usb_pmic_ldo_on(unsigned ldo, unsigned mv)
+{
+	uint8_t cur, val;
+
+	if (i2c5_read(MAX8997_I2C_ADDR, MAX8997_LDOCTRL(ldo), &cur)) {
+		dprintf(CRITICAL, "udc: MAX8997 LDO%u read failed\n", ldo);
+		return;
+	}
+	val = (cur & 0x3F) ? (cur | 0xC0) : (0xC0 | ((mv - 800) / 50));
+	if (val != cur && i2c5_write(MAX8997_I2C_ADDR, MAX8997_LDOCTRL(ldo), val))
+		dprintf(CRITICAL, "udc: MAX8997 LDO%u write failed\n", ldo);
+	dprintf(INFO, "udc: MAX8997 LDO%u 0x%02x -> 0x%02x\n", ldo, cur, val);
+}
+
+#define MUIC_REG_CTRL2		0x0D
+#define MUIC_CTRL2_SBOOT	0x3A	/* what sboot leaves on a cold boot */
+
 static void usb_route_port(void)
 {
-	uint8_t reg = MUIC_REG_CTRL1, ctrl1, w[2];
+	uint8_t ctrl1, ctrl2, val;
 
 	/* GPL0(6) = USB_SEL: output low -> AP */
 	writel(readl(0x11000000 + 0x0C0 + 4) & ~(1u << 6), 0x11000000 + 0x0C0 + 4);
@@ -59,16 +97,26 @@ static void usb_route_port(void)
 	exynos_gpio_cfg(I2C5_SDA, 3, 3);
 	exynos_gpio_cfg(I2C5_SCL, 3, 3);
 
-	if (exynos_i2c_xfer(MUIC_I2C_BUS, MUIC_I2C_ADDR, &reg, 1, &ctrl1, 1)) {
+	usb_pmic_ldo_on(3, 1100);	/* VUSB 1.1 V */
+	usb_pmic_ldo_on(8, 3300);	/* VUSB/VDAC 3.3 V */
+	mdelay(5);
+
+	if (i2c5_read(MUIC_I2C_ADDR, MUIC_REG_CTRL1, &ctrl1) ||
+	    i2c5_read(MUIC_I2C_ADDR, MUIC_REG_CTRL2, &ctrl2)) {
 		dprintf(CRITICAL, "udc: MUIC read failed\n");
 		return;
 	}
-	w[0] = MUIC_REG_CTRL1;
-	w[1] = (ctrl1 & ~MUIC_CTRL1_SW_MASK) | MUIC_CTRL1_SW_USB;
-	if (exynos_i2c_xfer(MUIC_I2C_BUS, MUIC_I2C_ADDR, w, 2, NULL, 0))
-		dprintf(CRITICAL, "udc: MUIC write failed\n");
-	else
-		dprintf(INFO, "udc: MUIC CTRL1 0x%02x -> 0x%02x\n", ctrl1, w[1]);
+
+	/* extcon-max8997 leaves LowPwr=1/CPEn=0 when nothing was attached */
+	if (ctrl2 != MUIC_CTRL2_SBOOT &&
+	    i2c5_write(MUIC_I2C_ADDR, MUIC_REG_CTRL2, MUIC_CTRL2_SBOOT))
+		dprintf(CRITICAL, "udc: MUIC CTRL2 write failed\n");
+
+	val = (ctrl1 & ~MUIC_CTRL1_SW_MASK) | MUIC_CTRL1_SW_USB;
+	if (i2c5_write(MUIC_I2C_ADDR, MUIC_REG_CTRL1, val))
+		dprintf(CRITICAL, "udc: MUIC CTRL1 write failed\n");
+	dprintf(INFO, "udc: MUIC CTRL1 0x%02x -> 0x%02x, CTRL2 0x%02x -> 0x%02x\n",
+		ctrl1, val, ctrl2, MUIC_CTRL2_SBOOT);
 }
 
 /*
