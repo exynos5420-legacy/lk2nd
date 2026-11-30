@@ -11,17 +11,13 @@
  *   y  0..15  magenta stripe            (__cpu_early_init ran)
  *   y 20..43  post-code squares         early_mark(idx, color)
  *             idx 0..15 green = stages, idx 16+type red = exception
- *   y 50..57  faulting PC (lr), 32 bits, MSB left: white = 1, grey = 0
- *   y 62..69  DFAR
- *   y 74..81  DFSR
- *   y 86..93  IFSR
- *   y 96..    C panel console
+ *   y 96..    exception dump in large hex text (early_exc.c), or the C
+ *             panel console once it is up
  */
 
 #define STRIDE		(800 * 4)
 #define MARK_Y		20
 #define MARK_SZ		24
-#define BIT_SZ		8
 
 .text
 .arm
@@ -116,37 +112,12 @@ early_mark:
 	dsb
 	bx	lr
 
-/* early_word: r0 = value, r1 = y.  Clobbers r0-r3, r5, r6, r12. */
-early_word:
-	adr	r2, exynos_early_fb
-	ldr	r2, [r2]
-	cmp	r2, #0
-	bxeq	lr
-	ldr	r3, =STRIDE
-	mla	r2, r1, r3, r2			/* row start */
-	add	r2, r2, #(8 * 4)
-	mov	r5, #32				/* bits left */
-3:	tst	r0, #0x80000000
-	ldrne	r6, =0xFFFFFFFF
-	ldreq	r6, =0xFF404040
-	mov	r3, #BIT_SZ			/* rows */
-	mov	r1, r2
-4:	mov	r12, #0
-5:	str	r6, [r1, r12, lsl #2]
-	add	r12, r12, #1
-	cmp	r12, #BIT_SZ
-	blo	5b
-	add	r1, r1, #(STRIDE & 0xff00)
-	add	r1, r1, #(STRIDE & 0x00ff)
-	subs	r3, r3, #1
-	bne	4b
-	add	r2, r2, #(12 * 4)		/* next bit: 12 px right */
-	lsl	r0, r0, #1
-	subs	r5, r5, #1
-	bne	3b
-	bx	lr
-
-/* Early exception vectors, installed by crt0 right after relocation. */
+/*
+ * Early exception vectors, installed by crt0 right after relocation (LK
+ * switches VBAR to its own table in arch_early_init).  Each stub saves the
+ * unbanked registers before touching anything, then exynos_early_exc_dump()
+ * (C, early_exc.c) prints them in large text on the panel.
+ */
 .globl exynos_early_vectors
 .align 5
 exynos_early_vectors:
@@ -159,42 +130,57 @@ exynos_early_vectors:
 	b	exc_irq
 	b	exc_fiq
 
-exc_reset:	mov r7, #0
-		b early_exc
-exc_undef:	mov r7, #1
-		b early_exc
-exc_svc:	mov r7, #2
-		b early_exc
-exc_pabt:	mov r7, #3
-		b early_exc
-exc_dabt:	mov r7, #4
-		b early_exc
-exc_rsvd:	mov r7, #5
-		b early_exc
-exc_irq:	mov r7, #6
-		b early_exc
-exc_fiq:	mov r7, #7
-		b early_exc
+/* sp is banked in every exception mode, so it is free to use as a pointer */
+#define EXC_STUB(name, type)		\
+name:					\
+	ldr	sp, =exynos_exc_frame;	\
+	stmia	sp, {r0-r12};		\
+	mov	r0, #(type);		\
+	b	early_exc
 
+EXC_STUB(exc_reset, 0)
+EXC_STUB(exc_undef, 1)
+EXC_STUB(exc_svc, 2)
+EXC_STUB(exc_pabt, 3)
+EXC_STUB(exc_dabt, 4)
+EXC_STUB(exc_rsvd, 5)
+EXC_STUB(exc_irq, 6)
+EXC_STUB(exc_fiq, 7)
+
+/* frame layout: r0-r12, lr, spsr, dfar, dfsr, ifar, ifsr, type (see early_exc.c) */
 early_exc:
 	cpsid	aif
-	mov	r4, lr
-	add	r0, r7, #16
+	ldr	r4, =exynos_exc_frame
+	str	lr, [r4, #(13 * 4)]
+	mrs	r1, spsr
+	str	r1, [r4, #(14 * 4)]
+	mrc	p15, 0, r1, c6, c0, 0		/* DFAR */
+	str	r1, [r4, #(15 * 4)]
+	mrc	p15, 0, r1, c5, c0, 0		/* DFSR */
+	str	r1, [r4, #(16 * 4)]
+	mrc	p15, 0, r1, c6, c0, 2		/* IFAR */
+	str	r1, [r4, #(17 * 4)]
+	mrc	p15, 0, r1, c5, c0, 1		/* IFSR */
+	str	r1, [r4, #(18 * 4)]
+	str	r0, [r4, #(19 * 4)]
+	/* red post-code square at 16 + type */
+	add	r0, r0, #16
 	ldr	r1, =0xFFFF0000
 	bl	early_mark
+	ldr	sp, =exynos_exc_stack_top
 	mov	r0, r4
-	mov	r1, #50
-	bl	early_word
-	mrc	p15, 0, r0, c6, c0, 0		/* DFAR */
-	mov	r1, #62
-	bl	early_word
-	mrc	p15, 0, r0, c5, c0, 0		/* DFSR */
-	mov	r1, #74
-	bl	early_word
-	mrc	p15, 0, r0, c5, c0, 1		/* IFSR */
-	mov	r1, #86
-	bl	early_word
+	blx	exynos_early_exc_dump
 6:	wfi
 	b	6b
 
 .ltorg
+
+.bss
+.align 3
+.globl exynos_exc_frame
+exynos_exc_frame:
+	.space	(20 * 4)
+.align 3
+exynos_exc_stack:
+	.space	2048
+exynos_exc_stack_top:

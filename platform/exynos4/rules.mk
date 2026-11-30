@@ -17,6 +17,7 @@ INCLUDES += -I$(LOCAL_DIR)/include
 
 OBJS += \
 	$(LOCAL_DIR)/early_debug.o \
+	$(LOCAL_DIR)/early_exc.o \
 	$(LOCAL_DIR)/debug.o \
 	$(LOCAL_DIR)/fbcon_early.o \
 	$(LOCAL_DIR)/gic.o \
