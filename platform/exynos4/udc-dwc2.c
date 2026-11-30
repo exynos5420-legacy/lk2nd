@@ -71,15 +71,25 @@ static void usb_route_port(void)
 		dprintf(INFO, "udc: MUIC CTRL1 0x%02x -> 0x%02x\n", ctrl1, w[1]);
 }
 
+/*
+ * Full PHY power cycle.  After a warm reboot from Linux (phy-exynos4210-usb2)
+ * PHY0 may be powered down / held in reset and the PMU PHY enable cleared;
+ * just "powering up" over that is not enough, so go down first.
+ */
 static void usb_phy_init(void)
 {
 	writel(readl(CLKGATE_IP_FSYS) | CLKGATE_USBOTG, CLKGATE_IP_FSYS);
-	writel(1, PMU_USBOTG_PHY_CONTROL);
 
+	/* down: PHY0 powered off and in reset, PMU isolation on */
+	writel(readl(PHYPWR) | 0x29, PHYPWR);
+	writel(readl(RSTCON) | 0x7, RSTCON);
+	writel(0, PMU_USBOTG_PHY_CONTROL);
+	mdelay(1);
+
+	/* up */
+	writel(1, PMU_USBOTG_PHY_CONTROL);
 	writel((readl(PHYCLK) & ~(0x3 | (1u << 4))) | 0x3, PHYCLK);	/* 24 MHz */
 	writel(readl(PHYPWR) & ~0x29, PHYPWR);
-
-	writel(readl(RSTCON) | 0x7, RSTCON);
 	udelay(10);
 	writel(readl(RSTCON) & ~0x7, RSTCON);
 	mdelay(1);	/* PHY PLL lock */
@@ -90,6 +100,7 @@ static void usb_phy_init(void)
 #define DWC2_BASE		0x12480000
 #define R(x)			(DWC2_BASE + (x))
 
+#define GOTGCTL			0x000
 #define GAHBCFG			0x008
 #define GUSBCFG			0x00C
 #define GRSTCTL			0x010
@@ -824,15 +835,24 @@ int udc_init(struct udc_device *devinfo)
 	dev_info = &dev_copy;
 
 	usb_route_port();
+
+	/* Linux dwc2 may leave the PHY clock stopped / power gated: the core
+	 * soft reset never completes in that state, so ungate first. */
+	writel(0, R(PCGCCTL));
 	usb_phy_init();
 
 	for (i = 0; i < 10000 && !(readl(R(GRSTCTL)) & GRSTCTL_AHBIDLE); i++)
 		udelay(10);
 	writel(GRSTCTL_CSFTRST, R(GRSTCTL));
 	if (!wait_clear(GRSTCTL, GRSTCTL_CSFTRST)) {
-		dprintf(CRITICAL, "udc: core soft reset stuck\n");
+		dprintf(CRITICAL, "udc: core soft reset stuck (GRSTCTL 0x%08x)\n",
+			readl(R(GRSTCTL)));
 		return -1;
 	}
+
+	/* No VBUS sensing wired to the core here, and Linux may have left a
+	 * B-session override at "invalid": force B-session valid. */
+	writel((readl(R(GOTGCTL)) & ~(0xFu << 4)) | (0x3u << 6), R(GOTGCTL));
 
 	/* Exynos4210: 16-bit UTMI+, turnaround 5; forced device mode */
 	writel(GUSBCFG_FORCEDEVMODE | GUSBCFG_TRDTIM(5) | GUSBCFG_PHYIF16 |
