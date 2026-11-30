@@ -103,12 +103,6 @@ void shutdown_device(void)
 		;
 }
 
-unsigned check_reboot_mode(void)
-{
-	/* TODO: Samsung INFORM3 reboot reasons ("reboot bootloader") */
-	return 0;
-}
-
 void platform_uninit(void)
 {
 	platform_uninit_timer();

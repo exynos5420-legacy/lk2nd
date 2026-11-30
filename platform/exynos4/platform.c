@@ -118,9 +118,12 @@ static void dump_cpu_state(void)
 		readl(EXYNOS4_CHIPID_BASE), l2ctrl, (l2ctrl & 1) ? "on" : "off");
 }
 
+static void reboot_mode_init(void);
+
 void platform_early_init(void)
 {
 	dump_cpu_state();
+	reboot_mode_init();
 	exynos_gic_init();
 	exynos_timer_init();
 }
@@ -131,21 +134,56 @@ void platform_init(void)
 }
 
 /*
- * Samsung sboot reads INFORM3 after a SW reset: 0x12345670 | mode.
- * Values from the GT-N7000 downstream kernel (mach-exynos/sec-reboot.c).
+ * Samsung sboot reads INFORM3 after a reset: 0x12345670 | mode (values from
+ * the downstream kernel's sec-reboot.c).  It acts on DOWNLOAD itself and
+ * never clears the register.  Modes sboot does not know (here 0xA-0xB)
+ * boot the KERNEL partition normally, i.e. lk2nd, which then handles them.
+ * sboot's own RECOVERY mode is not used: with isorec the RECOVERY partition
+ * holds a ramdisk, not a kernel.
  */
 #define REBOOT_MODE_PREFIX	0x12345670
-#define REBOOT_MODE_NONE	0
-#define REBOOT_MODE_DOWNLOAD	1
-#define REBOOT_MODE_RECOVERY	4
+#define REBOOT_MODE_MASK	0xFFFFFFF0
+#define REBOOT_MODE_NONE	0x0
+#define REBOOT_MODE_DOWNLOAD	0x1
+#define REBOOT_MODE_LK2ND_FASTBOOT	0xA
+#define REBOOT_MODE_LK2ND_RECOVERY	0xB
+
+static uint32_t boot_inform3;
+
+/* Called once early: remember why we were started, then reset INFORM3 so a
+ * later crash/watchdog reset does not repeat it (e.g. land in download). */
+static void reboot_mode_init(void)
+{
+	boot_inform3 = readl(EXYNOS4_PMU_INFORM3);
+	writel(REBOOT_MODE_PREFIX | REBOOT_MODE_NONE, EXYNOS4_PMU_INFORM3);
+	dprintf(INFO, "INFORM3 at boot: 0x%08x\n", boot_inform3);
+}
+
+unsigned check_reboot_mode(void)
+{
+	if ((boot_inform3 & REBOOT_MODE_MASK) != REBOOT_MODE_PREFIX)
+		return 0;
+
+	switch (boot_inform3 & 0xF) {
+	case REBOOT_MODE_LK2ND_FASTBOOT:
+		return FASTBOOT_MODE;
+	case REBOOT_MODE_LK2ND_RECOVERY:
+		return RECOVERY_MODE;
+	default:
+		return 0;
+	}
+}
 
 void reboot_device(unsigned reboot_reason)
 {
 	uint32_t mode = REBOOT_MODE_NONE;
 
 	switch (reboot_reason) {
+	case FASTBOOT_MODE:
+		mode = REBOOT_MODE_LK2ND_FASTBOOT;
+		break;
 	case RECOVERY_MODE:
-		mode = REBOOT_MODE_RECOVERY;
+		mode = REBOOT_MODE_LK2ND_RECOVERY;
 		break;
 	case NORMAL_DLOAD:
 	case EMERGENCY_DLOAD:
