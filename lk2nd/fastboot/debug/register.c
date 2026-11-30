@@ -95,3 +95,20 @@ static void writepmic(uint8_t val, unsigned short addr)
 FASTBOOT_REGISTER_OEM_READ(pmic, uint8_t, "%#02x");
 FASTBOOT_REGISTER_OEM_WRITE(pmic, uint8_t);
 #endif
+
+/*
+ * oem debug dump <addr> <size>: stage a memory range for
+ * "fastboot get_staged", e.g. a kernel RAM log that survived a reboot.
+ */
+static void cmd_oem_dump(const char *arg, void *data, unsigned sz)
+{
+	uintptr_t addr;
+	uint64_t size;
+
+	if (!parse_write_args(arg, &addr, &size)) {
+		fastboot_fail("usage: oem debug dump <addr> <size>");
+		return;
+	}
+	fastboot_stage((const void *)addr, size);
+}
+FASTBOOT_REGISTER("oem debug dump", cmd_oem_dump);

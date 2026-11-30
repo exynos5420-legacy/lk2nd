@@ -21,6 +21,9 @@ DEFINES += ABOOT_IGNORE_BOOT_HEADER_ADDRS=1
 DEFINES += ABOOT_FORCE_KERNEL_ADDR=0x40008000
 DEFINES += ABOOT_FORCE_RAMDISK_ADDR=0x44000000
 DEFINES += ABOOT_FORCE_TAGS_ADDR=0x43F00000
+# ATAGs for downstream (non-DT) kernels: where sboot puts them, inside the
+# first MiB that 3.0-era kernels map before paging_init()
+DEFINES += ABOOT_FORCE_ATAGS_ADDR=0x40000100
 DEFINES += ABOOT_FORCE_KERNEL64_ADDR=0x40080000
 
 # lk2nd extlinux: kernel/tags/ramdisk window from BASE_ADDR (up to scratch)

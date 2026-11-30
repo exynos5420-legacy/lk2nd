@@ -1252,6 +1252,16 @@ void boot_linux(void *kernel, unsigned *tags,
 	final_cmdline = update_cmdline2(cmdline, boot_type);
 
 	if (boot_type & BOOT_ATAGS_COPY) {
+#ifdef ABOOT_FORCE_ATAGS_ADDR
+		/*
+		 * Older ARM kernels parse ATAGs before paging_init(), when only
+		 * the kernel image and the first MiB of RAM are mapped: ATAGs
+		 * must sit near the start of RAM even if the DTB/tags address
+		 * used for device tree boots is further up.
+		 */
+		tags = (unsigned *)ABOOT_FORCE_ATAGS_ADDR;
+		tags_phys = PA((addr_t)tags);
+#endif
 		generate_atags(tags, (const char *)final_cmdline,
 			       ramdisk, ramdisk_size);
 		goto tags_done;
