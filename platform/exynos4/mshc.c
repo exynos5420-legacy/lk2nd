@@ -16,6 +16,10 @@
 #include <platform.h>
 #include <platform/timer.h>
 #include <dt-bindings/lk2nd/gpio-exynos.h>
+#include <fastboot.h>
+#include <stdlib.h>
+#include <stdarg.h>
+#include <printf.h>
 #include "exynos4.h"
 
 void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
@@ -37,6 +41,9 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 #define MSHCI_RESP0		0x30
 #define MSHCI_RINTSTS		0x44
 #define MSHCI_STATUS		0x48
+#define MSHCI_FIFOTH		0x4C
+#define MSHCI_VERID		0x6C
+#define MSHCI_HCON		0x70
 #define MSHCI_BMOD		0x80
 #define MSHCI_FIFODAT		0x100
 
@@ -393,9 +400,14 @@ static int card_init(void)
 	return set_clock(TRANSFER_HZ);
 }
 
+static uint32_t fifoth_at_boot;
+
 static int host_init(void)
 {
 	unsigned i;
+
+	if (!fifoth_at_boot)
+		fifoth_at_boot = readl(R(MSHCI_FIFOTH));
 
 	writel(readl(CLKGATE_IP_FSYS) | (1u << 9), CLKGATE_IP_FSYS);
 	writel(readl(CLKSRC_MASK_FSYS) | (1u << 16), CLKSRC_MASK_FSYS);
@@ -552,3 +564,69 @@ void exynos_mshc_init(void)
 	}
 	dprintf(CRITICAL, "mshc: no eMMC\n");
 }
+
+/* ---- fastboot debug: oem mshc regs / oem mshc test <lba> <count> -------- */
+
+static void fb_printf(const char *fmt, ...)
+{
+	char buf[MAX_RSP_SIZE];
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+	fastboot_info(buf);
+}
+
+static void cmd_oem_mshc_regs(const char *arg, void *data, unsigned sz)
+{
+	fb_printf("VERID %08x HCON %08x", readl(R(MSHCI_VERID)), readl(R(MSHCI_HCON)));
+	fb_printf("FIFOTH %08x (boot %08x)", readl(R(MSHCI_FIFOTH)), fifoth_at_boot);
+	fb_printf("CTRL %08x CTYPE %08x", readl(R(MSHCI_CTRL)), readl(R(MSHCI_CTYPE)));
+	fb_printf("STATUS %08x RINT %08x", readl(R(MSHCI_STATUS)), readl(R(MSHCI_RINTSTS)));
+	fb_printf("CLKDIV %08x sclk %u", readl(R(MSHCI_CLKDIV)), card.sclk);
+	fastboot_okay("");
+}
+FASTBOOT_REGISTER("oem mshc regs", cmd_oem_mshc_regs);
+
+static void cmd_oem_mshc_test(const char *arg, void *data, unsigned sz)
+{
+	uint32_t lba = 0, n = 1, i, bad = 0;
+	uint32_t *w = data, *r;
+	char *end;
+
+	lba = strtoul(arg, &end, 0);
+	if (*end == ' ')
+		n = strtoul(end + 1, NULL, 0);
+	if (!lba || !n || n > 4096) {
+		fastboot_fail("usage: oem mshc test <lba> <count>");
+		return;
+	}
+	r = w + n * BLOCK_SIZE / 4;
+
+	for (i = 0; i < n * BLOCK_SIZE / 4; i++)
+		w[i] = 0xA5000000 | i;
+	memset(r, 0x5A, n * BLOCK_SIZE);
+
+	if (xfer_blocks(false, lba, n, w)) {
+		fb_printf("write failed, RINT %08x STATUS %08x",
+			  readl(R(MSHCI_RINTSTS)), readl(R(MSHCI_STATUS)));
+		fastboot_fail("write");
+		return;
+	}
+	if (xfer_blocks(true, lba, n, r)) {
+		fastboot_fail("read");
+		return;
+	}
+	for (i = 0; i < n * BLOCK_SIZE / 4; i++) {
+		if (r[i] != w[i]) {
+			if (bad < 6)
+				fb_printf("word %u: got %08x want %08x", i, r[i], w[i]);
+			bad++;
+		}
+	}
+	fb_printf("%u blocks @ %u: %u bad words of %u", n, lba, bad,
+		  n * BLOCK_SIZE / 4);
+	fastboot_okay("");
+}
+FASTBOOT_REGISTER("oem mshc test", cmd_oem_mshc_test);

@@ -803,11 +803,25 @@ int udc_request_cancel(struct udc_endpoint *ept, struct udc_request *req)
 	return 0;
 }
 
+/*
+ * aboot's fastboot_init() passes pointers into its own stack frame (the
+ * serial number buffer): copy everything the descriptors need now.
+ */
+static struct udc_device dev_copy;
+static char str_manufacturer[64], str_product[64], str_serial[64];
+
 int udc_init(struct udc_device *devinfo)
 {
 	unsigned i, depth, start;
 
-	dev_info = devinfo;
+	dev_copy = *devinfo;
+	strlcpy(str_manufacturer, devinfo->manufacturer ?: "", sizeof(str_manufacturer));
+	strlcpy(str_product, devinfo->product ?: "", sizeof(str_product));
+	strlcpy(str_serial, devinfo->serialno ?: "", sizeof(str_serial));
+	dev_copy.manufacturer = str_manufacturer;
+	dev_copy.product = str_product;
+	dev_copy.serialno = str_serial;
+	dev_info = &dev_copy;
 
 	usb_route_port();
 	usb_phy_init();
