@@ -1245,7 +1245,11 @@ void boot_linux(void *kernel, unsigned *tags,
 	if (strcmp(cmdline, "lk2nd") == 0)
 		boot_type |= BOOT_LK2ND;
 
-	if (boot_type & BOOT_ANDROID &&
+	/*
+	 * Downstream (ATAGs) kernels, e.g. Samsung zImages, carry no
+	 * androidboot.* in their own cmdline but boot Android all the same.
+	 */
+	if (boot_type & (BOOT_ANDROID | BOOT_ATAGS_COPY) &&
 		(boot_into_recovery || is_fastboot_boot))
 		boot_type |= BOOT_ANDROID_RECOVERY;
 

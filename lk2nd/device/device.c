@@ -135,6 +135,10 @@ static void parse_dtb(const void *dtb)
 	else
 		dprintf(CRITICAL, "Failed to read 'dtb_compatible': %d\n", len);
 
+	val = fdt_getprop(dtb, node, "lk2nd,recovery-cmdline", &len);
+	if (val && len > 0)
+		lk2nd_dev.recovery_cmdline = strndup(val, len);
+
 	val = fdt_getprop(dtb, node, "model", &len);
 	if (val && len > 0)
 		lk2nd_dev.model = strndup(val, len);
@@ -233,6 +237,9 @@ unsigned char *lk2nd_device_update_cmdline(const char *cmdline, enum boot_type b
 			new_cmdline = concat_cmdline(new_cmdline, "androidboot.force_normal_boot=1");
 		}
 #endif
+		if ((boot_type & BOOT_ANDROID_RECOVERY) && lk2nd_dev.recovery_cmdline)
+			new_cmdline = concat_cmdline((char *)new_cmdline,
+						     lk2nd_dev.recovery_cmdline);
 		return new_cmdline;
 	}
 #endif

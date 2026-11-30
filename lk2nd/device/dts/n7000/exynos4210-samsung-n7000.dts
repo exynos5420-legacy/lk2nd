@@ -11,6 +11,12 @@
 	/* kernel DTB to pick from a boot image with several appended DTBs */
 	lk2nd,dtb-files = "exynos4210-n7000";
 
+	/*
+	 * isorec: the same LOS kernel boots Android or the recovery ramdisk
+	 * in RECOVERY; sboot selects recovery with bootmode=2.
+	 */
+	lk2nd,recovery-cmdline = "bootmode=2";
+
 	/* sboot hands over a FIMD video-mode panel (s6e8aa0, 800x1280) */
 	panel {
 		compatible = "samsung,s6e8aa0-wxga", "lk2nd,panel";

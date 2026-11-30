@@ -38,6 +38,9 @@ struct lk2nd_device {
 
 	struct lk2nd_panel panel;
 
+	/* appended to the kernel cmdline for recovery boots */
+	const char *recovery_cmdline;
+
 #if WITH_LK2ND_DEVICE_2ND
 	const char *cmdline;
 	const char *bootloader;
