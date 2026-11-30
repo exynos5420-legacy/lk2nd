@@ -123,6 +123,8 @@ static struct {
 	uint16_t rca;
 	bool high_capacity;
 	uint64_t blocks;
+	uint8_t card_type;	/* EXT_CSD[196] */
+	unsigned width;
 } card;
 
 /* ---- clocks / board --------------------------------------------------- */
@@ -350,8 +352,54 @@ static int read_ext_csd(void)
 		return -1;
 
 	card.blocks = b[212] | (b[213] << 8) | (b[214] << 16) | ((uint32_t)b[215] << 24);
+	card.card_type = b[196];
 	dprintf(INFO, "mshc: EXT_CSD rev %u, %llu sectors\n", b[192], card.blocks);
 	return card.blocks ? 0 : -1;
+}
+
+/*
+ * 8-bit bus + high-speed timing.  CMD6 SWITCH only writes EXT_CSD mode
+ * bytes (no erase: safe with the VYL00M brick bug).  Verified by re-reading
+ * EXT_CSD; on any failure we drop back to 1-bit @ TRANSFER_HZ.
+ */
+#define EXT_CSD_BUS_WIDTH	183
+#define EXT_CSD_HS_TIMING	185
+#define HS_HZ			52000000u
+
+static int mmc_switch(unsigned index, unsigned value)
+{
+	uint32_t r[4];
+
+	if (send_cmd(6, (3u << 24) | (index << 16) | (value << 8), F_RESP_BUSY, r))
+		return -1;
+	return wait_tran();
+}
+
+static void tune_bus(void)
+{
+	uint64_t blocks = card.blocks;
+
+	if (mmc_switch(EXT_CSD_BUS_WIDTH, 2))
+		goto fallback;
+	writel(1u << 16, R(MSHCI_CTYPE));	/* 8-bit */
+	card.width = 8;
+
+	if (card.card_type & 0x2) {		/* HS 52 MHz supported */
+		if (mmc_switch(EXT_CSD_HS_TIMING, 1) || set_clock(HS_HZ))
+			goto fallback;
+	}
+	if (read_ext_csd() || card.blocks != blocks)
+		goto fallback;
+	return;
+
+fallback:
+	dprintf(CRITICAL, "mshc: 8-bit/HS switch failed, staying 1-bit\n");
+	mmc_switch(EXT_CSD_HS_TIMING, 0);
+	mmc_switch(EXT_CSD_BUS_WIDTH, 0);
+	writel(0, R(MSHCI_CTYPE));
+	card.width = 1;
+	set_clock(TRANSFER_HZ);
+	card.blocks = blocks;
 }
 
 static int card_init(void)
@@ -399,7 +447,11 @@ static int card_init(void)
 		return -1;
 	}
 
-	return set_clock(TRANSFER_HZ);
+	card.width = 1;
+	if (set_clock(TRANSFER_HZ))
+		return -1;
+	tune_bus();
+	return 0;
 }
 
 static uint32_t fifoth_at_boot;
@@ -559,8 +611,9 @@ void exynos_mshc_init(void)
 			dprintf(CRITICAL, "mshc: card init attempt %u failed\n", attempt);
 			continue;
 		}
-		dprintf(INFO, "mshc: eMMC ready in %u ms (sclk %u Hz, 1-bit)\n",
-			(unsigned)(current_time() - t0), card.sclk);
+		dprintf(INFO, "mshc: eMMC ready in %u ms (sclk %u Hz, %u-bit, CLKDIV %u)\n",
+			(unsigned)(current_time() - t0), card.sclk, card.width,
+			readl(R(MSHCI_CLKDIV)));
 		exynos_mmc_register(&mshc_ops);
 		return;
 	}
