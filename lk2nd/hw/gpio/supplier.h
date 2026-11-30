@@ -15,6 +15,9 @@
 #define PMIC_FLAGS_VIN_SEL(x)		BITS_SHIFT(num, 26, 24)
 #define PMIC_NON_DEFAULT_VIN_SEL	BIT(27)
 
+/* exynos.c: raw Exynos pin function / pull (CON 4-bit, PUD 2-bit) */
+void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
+
 /* tlmm.c */
 int lk2nd_gpio_tlmm_config(uint32_t num, int flags);
 void lk2nd_gpio_tlmm_output_enable(uint32_t num, bool oe);

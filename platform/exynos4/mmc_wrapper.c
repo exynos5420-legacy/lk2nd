@@ -16,12 +16,43 @@
 
 static const struct exynos_mmc_ops *ops;
 
+/*
+ * Samsung names its GPT partitions after the PIT (KERNEL, FACTORYFS, ...).
+ * Give the ones with a standard Android role the names aboot/lk2nd and
+ * fastboot expect.  KERNEL -> "boot": lk2nd then splits off its own first
+ * MiB ("lk2nd", where sboot loads it from) and boot.img lives behind it.
+ */
+static const struct {
+	const char *samsung, *android;
+} part_alias[] = {
+	{ "KERNEL",	"boot" },
+	{ "RECOVERY",	"recovery" },
+	{ "CACHE",	"cache" },
+	{ "FACTORYFS",	"system" },
+	{ "DATAFS",	"userdata" },
+};
+
+static void alias_partitions(void)
+{
+	struct partition_entry *e = partition_get_partition_entries();
+	unsigned i, j, n = partition_get_partition_count();
+
+	for (i = 0; i < n; i++)
+		for (j = 0; j < ARRAY_SIZE(part_alias); j++)
+			if (!strcmp((char *)e[i].name, part_alias[j].samsung)) {
+				strlcpy((char *)e[i].name, part_alias[j].android,
+					sizeof(e[i].name));
+				break;
+			}
+}
+
 void exynos_mmc_register(const struct exynos_mmc_ops *o)
 {
 	ops = o;
 	dprintf(INFO, "mmc: %s, %llu bytes, %u byte blocks\n", o->name,
 		o->capacity(), o->block_size());
 	partition_read_table();
+	alias_partitions();
 }
 
 uint32_t mmc_get_device_blocksize(void)

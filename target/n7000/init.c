@@ -14,6 +14,7 @@
 #include <dt-bindings/lk2nd/gpio-exynos.h>
 
 #include "../../lk2nd/device/device.h"
+#include "../../platform/exynos4/exynos4.h"
 
 /* Keys (all active low), from the stock kernel / Exynos441xPkg keypad */
 #define GPIO_VOL_UP	EXYNOS_GPIO(2, 0xC40, 0)	/* GPX2(0) */
@@ -49,6 +50,9 @@ void target_init(void)
 	gpiol_direction_input(key_desc(GPIO_POWER));
 	gpiol_direction_input(key_desc(GPIO_HOME));
 	keys_init();
+
+	/* eMMC before lk2nd/aboot look for partitions */
+	exynos_mshc_init();
 }
 
 int target_volume_up(void)

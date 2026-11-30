@@ -36,6 +36,7 @@ struct exynos_mmc_ops {
 	int (*erase)(uint64_t addr, uint64_t len);
 };
 void exynos_mmc_register(const struct exynos_mmc_ops *ops);
+void exynos_mshc_init(void);	/* internal eMMC */
 
 void exynos_gic_init(void);
 void exynos_timer_init(void);
