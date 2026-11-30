@@ -24,7 +24,10 @@
 #define __ASM_H
 
 //#define FUNCTION(x) .global x; .type x,@function; x:
-#define FUNCTION(x) .global x; x:
+/* %function (not @function: "@" starts a comment on ARM).  Without the
+ * type, newer binutils will not turn a Thumb "bl" to an ARM asm routine
+ * into "blx" and the callee runs in the wrong instruction set. */
+#define FUNCTION(x) .global x; .type x, %function; x:
 
 #endif
 
