@@ -131,8 +131,14 @@ exynos_early_vectors:
 	b	exc_fiq
 
 /* sp is banked in every exception mode, so it is free to use as a pointer */
+/* A fault inside the dump must not overwrite the first frame: if the busy
+ * flag is set, go straight to nested_exc (orange square 31, spin). */
 #define EXC_STUB(name, type)		\
 name:					\
+	ldr	sp, =exynos_exc_busy;	\
+	ldr	sp, [sp];		\
+	cmp	sp, #0;			\
+	bne	nested_exc;		\
 	ldr	sp, =exynos_exc_frame;	\
 	stmia	sp, {r0-r12};		\
 	mov	r0, #(type);		\
@@ -148,8 +154,19 @@ EXC_STUB(exc_irq, 6)
 EXC_STUB(exc_fiq, 7)
 
 /* frame layout: r0-r12, lr, spsr, dfar, dfsr, ifar, ifsr, type (see early_exc.c) */
+nested_exc:
+	cpsid	aif
+	mov	r0, #31
+	ldr	r1, =0xFFFF8000
+	bl	early_mark
+7:	wfi
+	b	7b
+
 early_exc:
 	cpsid	aif
+	ldr	r4, =exynos_exc_busy
+	mov	r1, #1
+	str	r1, [r4]
 	ldr	r4, =exynos_exc_frame
 	str	lr, [r4, #(13 * 4)]
 	mrs	r1, spsr
@@ -176,6 +193,9 @@ early_exc:
 .ltorg
 
 .bss
+.align 3
+exynos_exc_busy:
+	.space	4
 .align 3
 .globl exynos_exc_frame
 exynos_exc_frame:

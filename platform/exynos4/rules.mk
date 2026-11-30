@@ -13,6 +13,12 @@ PLATFORM_NON_QCOM := 1
 
 DEFINES += PLATFORM_NON_QCOM=1 ARM_CPU_CORE_A9=1 WITH_CPU_EARLY_INIT=1 WITH_EARLY_MARKS=1 MEMBASE=$(MEMBASE)
 
+# Until arch_early_init turns the MMU on, every access is Strongly-ordered
+# and unaligned accesses always fault (regardless of SCTLR.A).  GCC emits
+# unaligned ldr/ldrh for ARMv7 by default (string/struct copies); this was
+# the cause of the first boot hang.
+CFLAGS += -mno-unaligned-access
+
 INCLUDES += -I$(LOCAL_DIR)/include
 
 OBJS += \
