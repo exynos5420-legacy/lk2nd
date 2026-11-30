@@ -80,7 +80,9 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 				 INT_HTO | INT_HLE | INT_SBE | INT_EBE)
 
 #define STATUS_FIFO_COUNT(s)	(((s) >> 17) & 0x1FFF)
-#define FIFO_DEPTH		0x80
+/* 32 words: FIFOTH watermarks from sboot are 16/16 (depth / 2); the
+ * downstream platform data value 0x80 overflows the FIFO on writes */
+#define FIFO_DEPTH		0x20
 
 /* host flags */
 #define F_RESP_NONE		0x00
