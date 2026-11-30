@@ -20,6 +20,15 @@ DEFINES += PLATFORM_NON_QCOM=1 ARM_CPU_CORE_A9=1 WITH_CPU_EARLY_INIT=1 WITH_EARL
 CFLAGS += -mno-unaligned-access
 
 INCLUDES += -I$(LOCAL_DIR)/include
+# aboot/lk2nd are written against the msm_shared headers; ours come first so
+# exynos versions of reboot.h/boot_stats.h win.
+INCLUDES += -I$(LK_TOP_DIR)/platform/msm_shared/include -I$(LK_TOP_DIR)/platform/msm_shared -I$(LK_TOP_DIR)/app/aboot
+
+MODULES += dev/fbcon dev/keys lib/ptable
+
+# generic (libfdt based) msm_shared code used by aboot/lk2nd
+OBJS += \
+	platform/msm_shared/dev_tree.o
 
 OBJS += \
 	$(LOCAL_DIR)/early_debug.o \
@@ -27,7 +36,10 @@ OBJS += \
 	$(LOCAL_DIR)/debug.o \
 	$(LOCAL_DIR)/fbcon_early.o \
 	$(LOCAL_DIR)/gic.o \
+	$(LOCAL_DIR)/i2c.o \
+	$(LOCAL_DIR)/udc-dwc2.o \
 	$(LOCAL_DIR)/platform.o \
+	$(LOCAL_DIR)/qcom_compat.o \
 	$(LOCAL_DIR)/timer.o
 
 LINKER_SCRIPT += $(BUILDDIR)/system-onesegment.ld

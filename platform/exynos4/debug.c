@@ -10,6 +10,7 @@
 #include <compiler.h>
 #include <platform.h>
 #include <platform/debug.h>
+#include <dev/fbcon.h>
 #include "exynos4.h"
 
 #if WITH_DEBUG_LOG_BUF
@@ -67,7 +68,11 @@ void _dputc(char c)
 #if WITH_DEBUG_LOG_BUF
 	log_putc(c);
 #endif
-	exynos_fbcon_putc(c);
+	/* lk2nd's cont-splash fbcon owns the panel once display_init() ran */
+	if (fbcon_display())
+		fbcon_putc(c, 0);
+	else
+		exynos_fbcon_putc(c);
 }
 
 int dgetc(char *c, bool wait)

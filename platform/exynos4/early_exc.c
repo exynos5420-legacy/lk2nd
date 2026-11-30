@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include "exynos4.h"
 
-extern unsigned font5x12[];	/* dev/fbcon/font5x12.h, via fbcon_early.c */
+extern unsigned font5x12[];	/* dev/fbcon/font5x12.h, via dev/fbcon */
 
 struct exc_frame {
 	uint32_t r[13];

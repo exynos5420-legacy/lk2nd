@@ -9,10 +9,16 @@ DEFINES += \
 	$(if $(filter %/mdp4.o, $(OBJS)), MDP4=1) \
 	$(if $(filter %/mdp5.o, $(OBJS)), MDP5=1) \
 
+ifeq ($(PLATFORM),exynos4)
+OBJS += $(LOCAL_DIR)/fimd.o
+else
 OBJS += \
 	$(if $(filter MDP3=1 MDP4=1, $(DEFINES)), $(LOCAL_DIR)/dma.o) \
 	$(if $(filter MDP4=1 MDP5=1, $(DEFINES)), $(LOCAL_DIR)/pipe.o) \
-	$(LOCAL_DIR)/refresh.o \
+	$(LOCAL_DIR)/refresh.o
+endif
+
+OBJS += \
 	$(LOCAL_DIR)/target_display.o \
 	$(LOCAL_DIR)/convert.o \
 	$(LOCAL_DIR)/convert-neon.o \

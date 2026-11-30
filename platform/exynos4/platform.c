@@ -8,8 +8,14 @@
  *    the cause of the huge slowness in Exynos441xPkg (fixed upstream in
  *    kernel86-64/Exynos441xPkg 00717fe).  DRAM is therefore mapped
  *    Write-Back non-shareable: never OR in the section S bit (1 << 16).
- *  - The BL's framebuffer is remapped Normal non-cacheable so the panel
- *    console needs no cache maintenance.
+ *  - Layout follows the msm platforms so lk2nd's on-demand mappings
+ *    (lk2nd_mmu_map_ram_dynamic: kernel, ATAGs, cont-splash FB) match:
+ *      LK image (MEMBASE)        write-back       (code)
+ *      scratch (fastboot buffer) write-back, XN
+ *      all other DRAM ("HLOS")   write-through, XN  - includes the BL
+ *                                framebuffer, so the panel console needs
+ *                                no cache cleaning
+ *      peripherals               shared device, XN
  */
 #include <debug.h>
 #include <reg.h>
@@ -23,14 +29,16 @@
 #define MB_SZ		(1024 * 1024)
 #define SECTION_S	(1u << 16)
 
-#define DRAM_FLAGS	(MMU_MEMORY_TYPE_NORMAL_WRITE_BACK_ALLOCATE | \
+#define LK_FLAGS	(MMU_MEMORY_TYPE_NORMAL_WRITE_BACK_ALLOCATE | \
 			 MMU_MEMORY_AP_READ_WRITE)
-#define FB_FLAGS	(MMU_MEMORY_TYPE_NORMAL | MMU_MEMORY_AP_READ_WRITE | \
-			 MMU_MEMORY_XN)
+#define SCRATCH_FLAGS	(MMU_MEMORY_TYPE_NORMAL_WRITE_BACK_ALLOCATE | \
+			 MMU_MEMORY_AP_READ_WRITE | MMU_MEMORY_XN)
+#define HLOS_FLAGS	(MMU_MEMORY_TYPE_NORMAL_WRITE_THROUGH | \
+			 MMU_MEMORY_AP_READ_WRITE | MMU_MEMORY_XN)
 #define DEV_FLAGS	(MMU_MEMORY_TYPE_DEVICE_SHARED | \
 			 MMU_MEMORY_AP_READ_WRITE | MMU_MEMORY_XN)
 
-_Static_assert((DRAM_FLAGS & SECTION_S) == 0,
+_Static_assert(((LK_FLAGS | SCRATCH_FLAGS | HLOS_FLAGS) & SECTION_S) == 0,
 	       "DRAM must be non-shareable while ACTLR.SMP=0 (Cortex-A9)");
 
 /*
@@ -61,8 +69,8 @@ int platform_use_identity_mmu_mappings(void)
 
 void platform_init_mmu_mappings(void)
 {
-	struct exynos_fb fb;
 	addr_t a;
+	uint32_t flags;
 
 	early_mark(4, MARK_OK);
 	early_console();
@@ -71,18 +79,18 @@ void platform_init_mmu_mappings(void)
 	for (a = EXYNOS4_PERIPH_BASE; a < EXYNOS4_PERIPH_BASE + EXYNOS4_PERIPH_SIZE; a += MB_SZ)
 		arm_mmu_map_section(a, a, DEV_FLAGS);
 
-	/* DRAM: cached, non-shareable */
-	for (a = EXYNOS4_DRAM_BASE; a < EXYNOS4_DRAM_BASE + EXYNOS4_DRAM_SIZE; a += MB_SZ)
-		arm_mmu_map_section(a, a, DRAM_FLAGS);
-
-	/* Framebuffer: Normal non-cacheable (overrides the DRAM entries) */
-	if (!exynos_fb_discover(&fb)) {
-		for (a = fb.base & ~(MB_SZ - 1); a < fb.end; a += MB_SZ)
-			arm_mmu_map_section(a, a, FB_FLAGS);
+	for (a = EXYNOS4_DRAM_BASE; a < EXYNOS4_DRAM_BASE + EXYNOS4_DRAM_SIZE; a += MB_SZ) {
+		if (a >= MEMBASE && a < MEMBASE + MEMSIZE)
+			flags = LK_FLAGS;
+		else if (a >= SCRATCH_ADDR && a < SCRATCH_ADDR + SCRATCH_SIZE)
+			flags = SCRATCH_FLAGS;
+		else
+			flags = HLOS_FLAGS;
+		arm_mmu_map_section(a, a, flags);
 	}
 
-	dprintf(INFO, "mmu: dram 0x%08x+0x%08x WB non-shared, fb NC, periph dev\n",
-		EXYNOS4_DRAM_BASE, EXYNOS4_DRAM_SIZE);
+	dprintf(INFO, "mmu: lk 0x%08x WB, scratch 0x%08x WB, rest of dram WT (non-shared)\n",
+		MEMBASE, SCRATCH_ADDR);
 }
 
 addr_t platform_get_virt_to_phys_mapping(addr_t virt_addr)
@@ -141,7 +149,6 @@ void reboot_device(unsigned reboot_reason)
 		break;
 	case NORMAL_DLOAD:
 	case EMERGENCY_DLOAD:
-	case DLOAD:
 		mode = REBOOT_MODE_DOWNLOAD;
 		break;
 	default:

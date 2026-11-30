@@ -24,9 +24,7 @@
  */
 #ifndef __TARGET_H
 #define __TARGET_H
-#if !PLATFORM_NON_QCOM
 #include <qmp_phy.h>
-#endif
 
 #define TARGET_MAX_CMDLNBUF 64
 

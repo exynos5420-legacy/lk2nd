@@ -18,7 +18,7 @@
 #include <string.h>
 #include <platform/iomap.h>
 #include "exynos4.h"
-#include "../../dev/fbcon/font5x12.h"
+extern unsigned font5x12[];	/* dev/fbcon/font5x12.h, via dev/fbcon */
 
 #define S3C_VIDCON0		0x0000
 #define S3C_VIDTCON2		0x0018
