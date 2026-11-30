@@ -143,6 +143,15 @@ warm_boot_tag:
 #endif
 
 .Lstack_setup:
+#if WITH_EARLY_MARKS
+	/* platform post codes: own exception vectors + mark 1 = relocated */
+	ldr	r0, =exynos_early_vectors
+	mcr	p15, 0, r0, c12, c0, 0
+	ISB
+	mov	r0, #1
+	ldr	r1, =0xFF00FF00
+	bl	early_mark
+#endif
 	/* set up the stack for irq, fiq, abort, undefined, system/user, and lastly supervisor mode */
 	mrs     r0, cpsr
 	bic     r0, r0, #0x1f
@@ -172,6 +181,12 @@ warm_boot_tag:
 	msr		cpsr_c, r1
 	mov		sp, r2
 
+#if WITH_EARLY_MARKS
+	mov	r0, #2			/* stacks set up */
+	ldr	r1, =0xFF00FF00
+	bl	early_mark
+#endif
+
 	/* copy the initialized data segment out of rom if necessary */
 	ldr		r0, =__data_start_rom
 	ldr		r1, =__data_start
@@ -199,6 +214,12 @@ warm_boot_tag:
 #ifdef ARM_CPU_CORTEX_A8
 	DSB
 	ISB
+#endif
+
+#if WITH_EARLY_MARKS
+	mov	r0, #3			/* bss cleared, entering kmain */
+	ldr	r1, =0xFF00FF00
+	bl	early_mark
 #endif
 
 	bl		kmain

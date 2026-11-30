@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * Debug output for Exynos4: every character goes to the panel console and
- * into a RAM ring (read back later with "fastboot oem log").  The GT-N7000
- * has no accessible UART, so the panel is the primary sink.
+ * Debug output for Exynos4: every character goes to the panel console and,
+ * with WITH_DEBUG_LOG_BUF (set by lk2nd/project/base.mk), into the same RAM
+ * log msm_shared/debug.c keeps, so lk2nd's "fastboot oem log" works
+ * unchanged.  The GT-N7000 has no accessible UART.
  */
 #include <debug.h>
 #include <string.h>
@@ -11,13 +12,15 @@
 #include <platform/debug.h>
 #include "exynos4.h"
 
+#if WITH_DEBUG_LOG_BUF
+
 #ifndef LK_LOG_BUF_SIZE
 #define LK_LOG_BUF_SIZE		32768
 #endif
 #define LK_LOG_COOKIE		0x474f4c52 /* "RLOG" */
 
-/* Statically initialised: usable before debug_init() and before .bss clear
- * matters (lives in .data). */
+/* Same layout/cookie as msm_shared/debug.c.  Statically initialised (in
+ * .data) so it already works before debug_init(). */
 static struct lk_log {
 	struct {
 		unsigned cookie;
@@ -53,6 +56,7 @@ unsigned log_copy(void *dst)
 	memcpy(dst, log.data, log.header.idx);
 	return log.header.idx;
 }
+#endif /* WITH_DEBUG_LOG_BUF */
 
 void debug_init(void)
 {
@@ -60,7 +64,9 @@ void debug_init(void)
 
 void _dputc(char c)
 {
+#if WITH_DEBUG_LOG_BUF
 	log_putc(c);
+#endif
 	exynos_fbcon_putc(c);
 }
 

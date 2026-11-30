@@ -116,6 +116,22 @@ int exynos_fb_discover(struct exynos_fb *out)
 		break;
 	}
 
+	if (!fb.base && exynos_early_fb) {
+		/* C discovery disagreed with the asm scan: trust the asm one
+		 * with the N7000 panel defaults, and flag it (yellow mark 5). */
+		fb.base = exynos_early_fb;
+		fb.width = 800;
+		fb.height = 1280;
+		fb.bpp = 32;
+		fb.end = fb.base + 800 * 1280 * 4;
+		fb.window = 0xFF;
+		early_mark(5, MARK_WARN);
+	} else if (fb.base) {
+		early_mark(5, MARK_OK);
+	} else {
+		early_mark(5, MARK_FAIL);
+	}
+
 	if (out && fb.base)
 		*out = fb;
 	return fb.base ? 0 : -1;
@@ -142,7 +158,7 @@ static void fill_rows(unsigned y0, unsigned n, uint32_t c)
 static void draw_glyph(unsigned col, unsigned row, char ch)
 {
 	const unsigned *g = font5x12 + (ch - 32) * 2;
-	unsigned px = col * CELL_W, py = row * CELL_H;
+	unsigned px = col * CELL_W, py = EARLY_DEBUG_ROWS + row * CELL_H;
 	unsigned half, y, x, sx, sy;
 
 	for (half = 0; half < 2; half++) {
@@ -167,9 +183,9 @@ static void new_line(void)
 	if (++cy >= rows)
 		cy = 0;
 	/* clear the line we're about to use and put a marker below it */
-	fill_rows(cy * CELL_H, CELL_H, bg);
+	fill_rows(EARLY_DEBUG_ROWS + cy * CELL_H, CELL_H, bg);
 	if (cy + 1 < rows)
-		fill_rows((cy + 1) * CELL_H, 2, mark);
+		fill_rows(EARLY_DEBUG_ROWS + (cy + 1) * CELL_H, 2, mark);
 }
 
 void exynos_fbcon_putc(char c)
@@ -204,11 +220,11 @@ int exynos_fbcon_init(void)
 		return -1;
 
 	cols = fb.width / CELL_W;
-	rows = fb.height / CELL_H;
+	rows = (fb.height - EARLY_DEBUG_ROWS) / CELL_H;
 	cx = cy = 0;
-	/* Wipes the BL splash and the magenta "alive" stripe painted by
-	 * cpu_early_init: once text shows up, C code is running. */
-	fill_rows(0, fb.height, bg);
-	fill_rows(CELL_H, 2, mark);
+	/* Rows above EARLY_DEBUG_ROWS keep the asm stripe/post codes. */
+	fill_rows(EARLY_DEBUG_ROWS, fb.height - EARLY_DEBUG_ROWS, bg);
+	fill_rows(EARLY_DEBUG_ROWS + CELL_H, 2, mark);
+	early_mark(6, MARK_OK);
 	return 0;
 }

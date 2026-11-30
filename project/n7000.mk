@@ -7,3 +7,6 @@ TARGET := n7000
 MODULES += app/n7000-bringup
 
 DEBUG := 1
+
+# Same RAM log as lk2nd/project/base.mk (for oem log once fastboot is in)
+DEFINES += WITH_DEBUG_LOG_BUF=1 LK_LOG_BUF_SIZE=32768

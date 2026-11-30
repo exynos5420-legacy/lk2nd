@@ -64,6 +64,7 @@ void platform_init_mmu_mappings(void)
 	struct exynos_fb fb;
 	addr_t a;
 
+	early_mark(4, MARK_OK);
 	early_console();
 
 	/* Peripherals: 0x00000000 - 0x3FFFFFFF */
