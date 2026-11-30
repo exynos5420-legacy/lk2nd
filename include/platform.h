@@ -25,7 +25,11 @@
 #ifndef __PLATFORM_H
 #define __PLATFORM_H
 
+#if !PLATFORM_NON_QCOM
 #include <dload_util.h>
+#else
+#include <reboot.h>
+#endif
 
 #define PA(x) platform_get_virt_to_phys_mapping(x)
 #define VA(x) platform_get_phys_to_virt_mapping(x)

@@ -30,7 +30,7 @@
 
 #if defined(ARM_CPU_ARM1136)
  #define CACHE_LINE 32
-#elif defined(ARM_CPU_CORE_A5)
+#elif defined(ARM_CPU_CORE_A5) || defined(ARM_CPU_CORE_A9)
  #define CACHE_LINE 32
 #elif defined(ARM_CPU_CORE_SCORPION)
  #define CACHE_LINE 32

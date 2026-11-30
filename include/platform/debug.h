@@ -26,7 +26,11 @@
 #include <sys/types.h>
 #include <stdarg.h>
 #include <compiler.h>
+#if !PLATFORM_NON_QCOM
 #include <scm.h>
+#else
+uintptr_t get_canary(void);
+#endif
 
 #if defined(__cplusplus)
 extern "C" {
