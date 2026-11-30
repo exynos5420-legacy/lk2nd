@@ -30,6 +30,7 @@ static const struct {
 	{ "CACHE",	"cache" },
 	{ "FACTORYFS",	"system" },
 	{ "DATAFS",	"userdata" },
+	{ "UMS",	"misc" },	/* bootloader message (BCB) */
 };
 
 static void alias_partitions(void)
