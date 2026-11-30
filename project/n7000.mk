@@ -8,11 +8,13 @@ MODULES += app/aboot
 
 DEBUG := 1
 
-# Samsung sboot loads us like a zImage; there is no eMMC driver yet, so no
+# The N7000 boots from eMMC (moviNAND).  No eMMC driver yet, so no
 # partition access, no devinfo storage.
-EMMC_BOOT := 0
+EMMC_BOOT := 1
 
 DEFINES += DEVICE_TREE=1
+# selects the mmc_sdhci.h flavour of the msm_shared mmc headers (as msm8994)
+DEFINES += MMC_SDHCI_SUPPORT=1
 DEFINES += ABOOT_IGNORE_BOOT_HEADER_ADDRS=1
 # 32-bit ARM kernel at 0x40008000; ramdisk / tags well above any zImage and
 # its decompressed copy, below the BL-reserved sec_log/fb at 0x5EA00000.
@@ -20,3 +22,6 @@ DEFINES += ABOOT_FORCE_KERNEL_ADDR=0x40008000
 DEFINES += ABOOT_FORCE_RAMDISK_ADDR=0x44000000
 DEFINES += ABOOT_FORCE_TAGS_ADDR=0x43F00000
 DEFINES += ABOOT_FORCE_KERNEL64_ADDR=0x40080000
+
+# lk2nd extlinux: kernel/tags/ramdisk window from BASE_ADDR (up to scratch)
+LK2ND_BOOT_MEM_SIZE := 0x08000000

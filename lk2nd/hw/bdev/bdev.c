@@ -12,7 +12,7 @@
 void lk2nd_bdev_init(void)
 {
 	lk2nd_wrapper_bio_register();
-	if (IS_ENABLED(MMC_SDHCI_SUPPORT))
+	if (IS_ENABLED(LK2ND_BDEV_MMC_SDHCI))
 		lk2nd_mmc_sdhci_bio_register();
 
 	lk2nd_bdev_dump_devices();

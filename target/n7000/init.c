@@ -148,3 +148,14 @@ uint32_t target_dev_tree_mem(void *fdt, uint32_t memory_node_offset)
 	return dev_tree_add_mem_info(fdt, memory_node_offset,
 				     0x40000000, 0x40000000);
 }
+
+int _emmc_recovery_init(void);
+
+int emmc_recovery_init(void)
+{
+	return _emmc_recovery_init();
+}
+
+void target_load_ssd_keystore(void)
+{
+}

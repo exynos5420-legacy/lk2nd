@@ -14,4 +14,5 @@ OBJS += \
 ifeq ($(ENABLE_SDHCI_SUPPORT),1)
 OBJS += \
 	$(LOCAL_DIR)/mmc_sdhci.o
+DEFINES += LK2ND_BDEV_MMC_SDHCI=1
 endif

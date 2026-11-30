@@ -28,7 +28,10 @@ MODULES += dev/fbcon dev/keys lib/ptable
 
 # generic (libfdt based) msm_shared code used by aboot/lk2nd
 OBJS += \
-	platform/msm_shared/dev_tree.o
+	platform/msm_shared/dev_tree.o \
+	platform/msm_shared/partition_parser.o \
+	platform/msm_shared/ab_partition_parser.o \
+	platform/msm_shared/crc32.o
 
 OBJS += \
 	$(LOCAL_DIR)/early_debug.o \
@@ -37,6 +40,7 @@ OBJS += \
 	$(LOCAL_DIR)/fbcon_early.o \
 	$(LOCAL_DIR)/gic.o \
 	$(LOCAL_DIR)/i2c.o \
+	$(LOCAL_DIR)/mmc_wrapper.o \
 	$(LOCAL_DIR)/udc-dwc2.o \
 	$(LOCAL_DIR)/platform.o \
 	$(LOCAL_DIR)/qcom_compat.o \

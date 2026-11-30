@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+
+#include <skeleton32.dtsi>
+#include <lk2nd.dtsi>
+#include <dt-bindings/lk2nd/gpio-exynos.h>
+
+&lk2nd {
+	model = "Samsung Galaxy Note (GT-N7000)";
+	compatible = "samsung,n7000";
+	/* kernel DTB to pick from a boot image with several appended DTBs */
+	lk2nd,dtb-files = "exynos4210-n7000";
+
+	/* sboot hands over a FIMD video-mode panel (s6e8aa0, 800x1280) */
+	panel {
+		compatible = "samsung,s6e8aa0-wxga", "lk2nd,panel";
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		volume-up {
+			lk2nd,code = <KEY_VOLUMEUP>;
+			gpios = <&tlmm EXYNOS_GPIO(2, 0xC40, 0) GPIO_ACTIVE_LOW>;
+		};
+
+		volume-down {
+			lk2nd,code = <KEY_VOLUMEDOWN>;
+			gpios = <&tlmm EXYNOS_GPIO(2, 0xC40, 1) GPIO_ACTIVE_LOW>;
+		};
+
+		power {
+			lk2nd,code = <KEY_POWER>;
+			gpios = <&tlmm EXYNOS_GPIO(2, 0xC40, 7) GPIO_ACTIVE_LOW>;
+		};
+
+		home {
+			lk2nd,code = <KEY_HOME>;
+			gpios = <&tlmm EXYNOS_GPIO(2, 0xC60, 5) GPIO_ACTIVE_LOW>;
+		};
+	};
+};
