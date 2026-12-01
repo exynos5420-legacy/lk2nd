@@ -701,6 +701,48 @@ static int mshc_write(uint64_t addr, const void *buf, uint32_t len)
 	return mshc_rw(false, addr, (uint8_t *)buf, len);
 }
 
+/*
+ * fastboot erase: CMD35/36/38 with TRIM (arg 1), which works on single
+ * write blocks.  A plain ERASE (arg 0) rounds to whole erase groups and
+ * would hit neighbouring partitions (lk2nd/boot split inside BOOT).
+ * The SM-P900 eMMC (BWBC3R) is not a brick-bug part; never enable this
+ * on the N7000 moviNAND.
+ */
+static int mshc_erase(uint64_t addr, uint64_t len)
+{
+	uint32_t r[4] = { 0 };
+	uint32_t start, end;
+	unsigned i;
+
+	if (!len || (addr | len) % BLOCK_SIZE)
+		return -1;
+	start = addr / BLOCK_SIZE;
+	end = start + len / BLOCK_SIZE - 1;
+	if (!card.high_capacity) {
+		start *= BLOCK_SIZE;
+		end *= BLOCK_SIZE;
+	}
+
+	if (wait_tran() ||
+	    send_cmd(35, start, F_RESP_SHORT, r) ||
+	    send_cmd(36, end, F_RESP_SHORT, r) ||
+	    send_cmd(38, 1, F_RESP_BUSY, r)) {
+		dprintf(CRITICAL, "mshc: trim %u-%u failed\n", start, end);
+		return -1;
+	}
+
+	/* up to 60 s for big partitions */
+	for (i = 0; i < 60000; i++) {
+		if (!(readl(R(MSHCI_STATUS)) & STATUS_DATA_BUSY) &&
+		    !send_cmd(13, (uint32_t)card.rca << 16, F_RESP_SHORT, r) &&
+		    R1_STATE(r[0]) == 4)
+			return 0;
+		mdelay(1);
+	}
+	dprintf(CRITICAL, "mshc: trim timeout (0x%x)\n", r[0]);
+	return -1;
+}
+
 static uint32_t mshc_block_size(void)
 {
 	return BLOCK_SIZE;
@@ -717,7 +759,7 @@ static const struct exynos_mmc_ops mshc_ops = {
 	.capacity = mshc_capacity,
 	.read = mshc_read,
 	.write = mshc_write,
-	.erase = NULL,	/* fastboot erase writes zeros through aboot instead */
+	.erase = mshc_erase,
 };
 
 void exynos_mshc_init(void)

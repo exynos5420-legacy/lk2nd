@@ -19,5 +19,5 @@ $(V1AWIFI_BOOTIMG): $(V1AWIFI_KERNEL)
 	$(NOECHO)$(V1AWIFI_MKBOOTIMG) --header_version 0 --pagesize 2048 \
 		--base 0x10000000 --kernel_offset 0x00010000 \
 		--ramdisk_offset 0x11008000 --second_offset 0x00f08000 \
-		--tags_offset 0x10008100 \
+		--tags_offset 0x10008100 --cmdline lk2nd \
 		--kernel $< --ramdisk $(BUILDDIR)/lk2nd-v1awifi-ramdisk -o $@
