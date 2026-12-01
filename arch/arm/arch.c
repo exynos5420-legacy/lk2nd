@@ -22,6 +22,9 @@
  */
 #include <debug.h>
 #include <arch.h>
+#if WITH_EARLY_MARKS
+void early_mark(unsigned idx, uint32_t color);
+#endif
 #include <arch/ops.h>
 #include <arch/arm.h>
 #include <arch/arm/mmu.h>
@@ -37,21 +40,36 @@ static void set_vector_base(addr_t addr)
 
 void arch_early_init(void)
 {
+#if WITH_EARLY_MARKS
+	early_mark(7, 0xFF00FFFF);	/* cyan: arch_early_init entered */
+#endif
 	/* turn off the cache */
 	arch_disable_cache(UCACHE);
+#if WITH_EARLY_MARKS
+	early_mark(8, 0xFF00FFFF);	/* cyan: caches off + invalidated */
+#endif
 
 	/* set the vector base to our exception vectors so we dont need to double map at 0 */
 #if ARM_CPU_CORTEX_A8
 	set_vector_base(MEMBASE);
 #endif
 
+#if WITH_EARLY_MARKS
+	early_mark(9, 0xFF00FFFF);	/* cyan: VBAR set */
+#endif
 #if ARM_WITH_MMU
 	arm_mmu_init();
 
 #endif
 
+#if WITH_EARLY_MARKS
+	early_mark(10, 0xFF00FFFF);	/* cyan: MMU on */
+#endif
 	/* turn the cache back on */
 	arch_enable_cache(UCACHE);
+#if WITH_EARLY_MARKS
+	early_mark(11, 0xFF00FFFF);	/* cyan: caches on */
+#endif
 
 #if ARM_WITH_NEON
 	/* enable cp10 and cp11 */
