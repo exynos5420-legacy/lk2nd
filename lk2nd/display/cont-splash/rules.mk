@@ -9,7 +9,7 @@ DEFINES += \
 	$(if $(filter %/mdp4.o, $(OBJS)), MDP4=1) \
 	$(if $(filter %/mdp5.o, $(OBJS)), MDP5=1) \
 
-ifeq ($(PLATFORM),exynos4)
+ifneq ($(filter exynos4 exynos5420,$(PLATFORM)),)
 OBJS += $(LOCAL_DIR)/fimd.o
 else
 OBJS += \

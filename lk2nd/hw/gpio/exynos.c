@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * Exynos4 SoC GPIO as the lk2nd "tlmm" supplier.  Pin encoding:
+ * Exynos SoC GPIO as the lk2nd "tlmm" supplier.  Pin encoding:
  * dt-bindings/lk2nd/gpio-exynos.h.  Bank layout (CON/DAT/PUD/DRV at
  * 0x0/0x4/0x8/0xC, 4-bit CON fields): Linux gpio-samsung / pinctrl-exynos.
  */
@@ -10,11 +10,19 @@
 #include <stdint.h>
 
 #include <lk2nd/hw/gpio.h>
+#include <platform/iomap.h>
 
 #include "supplier.h"
 
+/* GPIO blocks 1..3 of the pin encoding; platforms override in iomap.h */
+#ifndef EXYNOS_GPIO_PART1_BASE
+#define EXYNOS_GPIO_PART1_BASE	0x11400000	/* Exynos4210 */
+#define EXYNOS_GPIO_PART2_BASE	0x11000000
+#define EXYNOS_GPIO_PART3_BASE	0x03860000
+#endif
+
 static const uint32_t part_base[4] = {
-	0, 0x11400000, 0x11000000, 0x03860000,
+	0, EXYNOS_GPIO_PART1_BASE, EXYNOS_GPIO_PART2_BASE, EXYNOS_GPIO_PART3_BASE,
 };
 
 #define EX_PIN(n)	((n) & 7)

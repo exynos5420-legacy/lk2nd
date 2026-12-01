@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+
+#include <skeleton32.dtsi>
+#include <lk2nd.dtsi>
+#include <dt-bindings/lk2nd/gpio-exynos.h>
+
+&lk2nd {
+	model = "Samsung Galaxy Note Pro 12.2 (SM-P900)";
+	compatible = "samsung,v1awifi";
+	/* kernel DTB to pick from a boot image with several appended DTBs */
+	lk2nd,dtb-files = "exynos5420-v1a-wifi";
+
+	/*
+	 * sboot hands over a FIMD1 video-mode panel (2560x1600) and names its
+	 * variant with lcdtype= (-> "samsung-lcdtype-<n>"); 0 on this unit.
+	 */
+	panel {
+		compatible = "samsung,v1awifi-panel", "lk2nd,panel";
+
+		samsung-lcdtype-0 {
+			compatible = "samsung,v1awifi-panel";
+		};
+	};
+
+	/* GPIO block 1 = pinctrl_0 (0x13400000), see platform iomap.h */
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		volume-up {
+			lk2nd,code = <KEY_VOLUMEUP>;
+			gpios = <&tlmm EXYNOS_GPIO(1, 0xC00, 2) GPIO_ACTIVE_LOW>;
+		};
+
+		volume-down {
+			lk2nd,code = <KEY_VOLUMEDOWN>;
+			gpios = <&tlmm EXYNOS_GPIO(1, 0xC00, 3) GPIO_ACTIVE_LOW>;
+		};
+
+		power {
+			lk2nd,code = <KEY_POWER>;
+			gpios = <&tlmm EXYNOS_GPIO(1, 0xC40, 2) GPIO_ACTIVE_LOW>;
+		};
+
+		home {
+			lk2nd,code = <KEY_HOME>;
+			gpios = <&tlmm EXYNOS_GPIO(1, 0xC00, 5) GPIO_ACTIVE_LOW>;
+		};
+	};
+};

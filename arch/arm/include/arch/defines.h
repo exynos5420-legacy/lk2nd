@@ -34,7 +34,7 @@
  #define CACHE_LINE 32
 #elif defined(ARM_CPU_CORE_SCORPION)
  #define CACHE_LINE 32
-#elif defined(ARM_CPU_CORE_KRAIT) || defined(ARM_CPU_CORE_A7)
+#elif defined(ARM_CPU_CORE_KRAIT) || defined(ARM_CPU_CORE_A7) || defined(ARM_CPU_CORE_A15)
  #define CACHE_LINE 64
 #elif defined(ARM_CPU_CORE_KRYO)
  #define CACHE_LINE 128
