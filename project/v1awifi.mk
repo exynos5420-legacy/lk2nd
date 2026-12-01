@@ -9,8 +9,7 @@ MODULES += app/aboot
 
 DEBUG := 1
 
-# Boots from eMMC (dw_mmc channel 0).  No eMMC driver yet, so no
-# partition access, no devinfo storage.
+# Boots from eMMC (dw_mmc channel 0, platform/exynos5420/mshc.c).
 EMMC_BOOT := 1
 
 DEFINES += DEVICE_TREE=1

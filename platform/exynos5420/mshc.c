@@ -1,20 +1,27 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * Exynos4210 internal eMMC on the DesignWare MSHC ("dwmci") at 0x12550000,
- * PIO, as the block backend of the msm mmc_wrapper API (mmc_wrapper.c).
+ * Exynos5420 internal eMMC on DesignWare MMC channel 0 (dw_mmc @ 0x12200000),
+ * as the block backend of the msm mmc_wrapper API (mmc_wrapper.c).
  *
- * Port of Exynos441xPkg Drivers/SdCardDxe (Mshci.c, MmcCore.c, eMMC board
- * bring-up), which works on the GT-N7000.  Like there: 1-bit bus, <= 20 MHz.
- *
- * The GT-N7000 moviNAND (VYL00M) has the Samsung eMMC "brick bug": this
- * driver never issues ERASE/TRIM/secure-erase (no erase backend at all).
+ * Host layer: port of Exynos5420Pkg Drivers/SdCardDxe (Dwmci.c, eMMC board
+ * bring-up), which works on the SM-P900.  Differences from Exynos4:
+ *   - FIFO PIO does not work on channel 0: data always goes through the
+ *     IDMAC (chained descriptors over a bounce buffer), polled.
+ *   - eMMCP security unit in front of the FIFO: bypass.
+ *   - CLKSEL holds the CIU divider / phases; UHS_REG DDR bit left by sboot.
+ *   - commands set USE_HOLD_REG.
+ * Card layer (CMD0/1/2/3/9/7, EXT_CSD, 8-bit + HS52) as for the N7000.
  */
 #include <debug.h>
 #include <reg.h>
 #include <string.h>
 #include <stdint.h>
+#include <malloc.h>
 #include <platform.h>
 #include <platform/timer.h>
+#include <platform/iomap.h>
+#include <arch/ops.h>
+#include <arch/defines.h>
 #include <dt-bindings/lk2nd/gpio-exynos.h>
 #include <fastboot.h>
 #include <stdlib.h>
@@ -24,12 +31,13 @@
 
 void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 
-#define MSHC_BASE		0x12550000
+#define MSHC_BASE		EXYNOS_MMC0_BASE
 #define R(x)			(MSHC_BASE + (x))
 
 #define MSHCI_CTRL		0x00
 #define MSHCI_PWREN		0x04
 #define MSHCI_CLKDIV		0x08
+#define MSHCI_CLKSRC		0x0C
 #define MSHCI_CLKENA		0x10
 #define MSHCI_TMOUT		0x14
 #define MSHCI_CTYPE		0x18
@@ -42,16 +50,46 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 #define MSHCI_RINTSTS		0x44
 #define MSHCI_STATUS		0x48
 #define MSHCI_FIFOTH		0x4C
+#define MSHCI_TCBCNT		0x5C
+#define MSHCI_TBBCNT		0x60
 #define MSHCI_VERID		0x6C
 #define MSHCI_HCON		0x70
+#define MSHCI_UHS_REG		0x74
 #define MSHCI_BMOD		0x80
-#define MSHCI_FIFODAT		0x100
+#define MSHCI_PLDMND		0x84
+#define MSHCI_DBADDR		0x88
+#define MSHCI_IDSTS		0x8C
+#define MSHCI_IDINTEN		0x90
+#define MSHCI_CLKSEL		0x9C
+/* eMMCP security unit in front of channel 0/1 */
+#define MSHCI_MPSBEGIN0		0x1200
+#define MSHCI_MPSEND0		0x1204
+#define MSHCI_MPSCTRL0		0x120C
+#define MPSCTRL_BYPASS		((1u << 7) | (1u << 6) | (1u << 5) | (1u << 4) | (1u << 0))
 
 #define CTRL_RESET		(1u << 0)
 #define CTRL_FIFO_RESET		(1u << 1)
 #define CTRL_DMA_RESET		(1u << 2)
 #define CTRL_ALL_RESET		(CTRL_RESET | CTRL_FIFO_RESET | CTRL_DMA_RESET)
 #define CTRL_INT_ENABLE		(1u << 4)
+#define CTRL_USE_IDMAC		(1u << 25)
+
+#define BMOD_SWRESET		(1u << 0)
+#define BMOD_FB			(1u << 1)
+#define BMOD_ENABLE		(1u << 7)
+#define IDSTS_TI		(1u << 0)
+#define IDSTS_RI		(1u << 1)
+#define IDSTS_FBE		(1u << 2)
+#define IDSTS_DU		(1u << 4)
+#define IDSTS_CES		(1u << 5)
+#define IDSTS_ERR		(IDSTS_FBE | IDSTS_DU | IDSTS_CES)
+#define IDSTS_ALL		0x3FF
+#define DES0_DIC		(1u << 1)
+#define DES0_LD			(1u << 2)
+#define DES0_FD			(1u << 3)
+#define DES0_CH			(1u << 4)
+#define DES0_OWN		(1u << 31)
+#define DESC_BUF_BYTES		4096
 
 #define CMD_RESP_EXP		(1u << 6)
 #define CMD_RESP_LEN		(1u << 7)
@@ -62,6 +100,7 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 #define CMD_STOP_ABORT		(1u << 14)
 #define CMD_SEND_INIT		(1u << 15)
 #define CMD_SEND_CLK_ONLY	(1u << 21)
+#define CMD_USE_HOLD_REG	(1u << 29)
 #define CMD_START		(1u << 31)
 #define CMD_ONLY_CLK		(CMD_START | CMD_SEND_CLK_ONLY | CMD_WAIT_PRV_DAT)
 
@@ -79,10 +118,8 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 #define INT_ERR			(INT_RE | INT_RCRC | INT_DCRC | INT_RTO | INT_DRTO | \
 				 INT_HTO | INT_HLE | INT_SBE | INT_EBE)
 
-#define STATUS_FIFO_COUNT(s)	(((s) >> 17) & 0x1FFF)
-/* 32 words: FIFOTH watermarks from sboot are 16/16 (depth / 2); the
- * downstream platform data value 0x80 overflows the FIFO on writes */
-#define FIFO_DEPTH		0x20
+#define STATUS_DATA_BUSY	(1u << 9)
+#define FIFO_DEPTH		0x40
 
 /* host flags */
 #define F_RESP_NONE		0x00
@@ -93,25 +130,35 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 #define F_WRITE			0x20
 #define F_NO_CRC		0x40
 
-/* clocks (EDK2 ClockDxe) */
-#define CMU_BASE		0x10030000
-#define CLKSRC_FSYS		(CMU_BASE + 0xC240)
-#define CLKSRC_MASK_FSYS	(CMU_BASE + 0xC340)
-#define CLKDIV_FSYS3		(CMU_BASE + 0xC54C)
-#define CLKGATE_IP_FSYS		(CMU_BASE + 0xC940)
-#define MPLL_CON0		(CMU_BASE + 0x14108)
+/* clocks: sclk_dwmci0 = CPLL / 1, CIU = sclk / 4 (CLKSEL, pdata sdr_timing) */
+#define CLK_CPLL_CON0		(EXYNOS_CMU_BASE + 0x10120)
+#define CLK_SRC_FSYS		(EXYNOS_CMU_BASE + 0x10244)
+#define CLK_SRC_MASK_FSYS	(EXYNOS_CMU_BASE + 0x10340)
+#define CLK_DIV_FSYS1		(EXYNOS_CMU_BASE + 0x1054C)
+#define CLK_GATE_IP_FSYS	(EXYNOS_CMU_BASE + 0x10944)
+#define CLK0_MUX_SHIFT		8
+#define CLK0_DIV_SHIFT		0
+#define CLK0_GATE_BIT		12
+#define MUX_SRC_CPLL		1
+#define CLKSEL_SDR		0x03040000u
+#define CLKSEL_CIU_DIV(x)	((((x) >> 24) & 0x7) + 1)
 #define XTAL_HZ			24000000u
 
-/* board: eMMC_EN = GPK0(2); CLK/CMD/DAT0-3 = GPK0 func 3; DAT4-7 = GPK1[3:6] f4 */
-#define GPK0(n)			EXYNOS_GPIO(2, 0x040, n)
-#define GPK1(n)			EXYNOS_GPIO(2, 0x060, n)
-#define GPK0DAT			0x11000044
-#define GPK0DRV			0x1100004C
-#define GPK1DRV			0x1100006C
+/* board (exynos_dwmci0_cfg_gpio(8)): CLK/CMD/DAT0-3 = GPC0[0,1,3-6] f2,
+ * DAT4-7 = GPC3[0-3] f2, RCLK = GPC0(7) f2 pull-down, GPC0(2) out high;
+ * drive LV3.  GPIO block 2 = pinctrl_1 (0x13410000). */
+#define GPC0(n)			EXYNOS_GPIO(2, 0x000, n)
+#define GPC3(n)			EXYNOS_GPIO(2, 0x060, n)
+#define GPC0_DAT		(EXYNOS_GPIO_PART2_BASE + 0x000 + 0x04)
+#define GPC0_DRV		(EXYNOS_GPIO_PART2_BASE + 0x000 + 0x0C)
+#define GPC3_DRV		(EXYNOS_GPIO_PART2_BASE + 0x060 + 0x0C)
+#define DRV_LV3			1
 
 #define BLOCK_SIZE		512
 #define TRANSFER_HZ		20000000u
-#define MAX_CHUNK		1024
+#define MAX_CHUNK		1024		/* blocks per command (512 KiB) */
+#define DMA_BYTES		(MAX_CHUNK * BLOCK_SIZE)
+#define DESC_COUNT		(DMA_BYTES / DESC_BUF_BYTES)
 
 #define OCR_BUSY		0x80000000u
 #define OCR_HCS			0x40000000u
@@ -119,7 +166,7 @@ void exynos_gpio_cfg(uint32_t num, unsigned func, unsigned pud);
 #define R1_STATE(r)		(((r) >> 9) & 0xF)
 
 static struct {
-	uint32_t sclk;
+	uint32_t sclk;		/* CIU clock after CLKSEL */
 	uint16_t rca;
 	bool high_capacity;
 	uint64_t blocks;
@@ -127,53 +174,62 @@ static struct {
 	unsigned width;
 } card;
 
+static uint32_t *dma_desc;	/* DESC_COUNT x 4 words */
+static uint8_t *dma_bounce;	/* DMA_BYTES */
+
 /* ---- clocks / board --------------------------------------------------- */
 
-static uint32_t mpll_rate(void)
+static uint32_t pll_rate(uint32_t con0)
 {
-	uint32_t con = readl(MPLL_CON0);
-	uint32_t m = (con >> 16) & 0x3FF, p = (con >> 8) & 0x3F, s = con & 7;
+	uint32_t v = readl(con0);
+	uint32_t m = (v >> 16) & 0x3FF, p = (v >> 8) & 0x3F, s = v & 7;
 
-	if (!p)
+	if (!(v & (1u << 31)) || !p)
 		return 0;
-	return (uint32_t)(((uint64_t)XTAL_HZ * m) / (p << (s ? s - 1 : 0)));
+	return (uint32_t)(((uint64_t)XTAL_HZ * m) / (p << s));
 }
 
-static uint32_t sclk_dwmci_rate(void)
+static uint32_t emmc_clock_init(void)
 {
-	uint32_t mux = (readl(CLKSRC_FSYS) >> 16) & 0xF;
-	uint32_t div = readl(CLKDIV_FSYS3);
-	uint32_t parent = (mux == 6) ? mpll_rate() : (mux <= 1 ? XTAL_HZ : 0);
+	uint32_t src, div, rate;
 
-	if (!parent)
-		return 80000000;
-	return parent / (((div >> 0) & 0xF) + 1) / (((div >> 8) & 0xFF) + 1);
+	writel(readl(CLK_GATE_IP_FSYS) | (1u << CLK0_GATE_BIT), CLK_GATE_IP_FSYS);
+	writel(readl(CLK_SRC_MASK_FSYS) | (1u << CLK0_MUX_SHIFT), CLK_SRC_MASK_FSYS);
+	if (pll_rate(CLK_CPLL_CON0)) {
+		writel((readl(CLK_SRC_FSYS) & ~(0x7u << CLK0_MUX_SHIFT)) |
+		       (MUX_SRC_CPLL << CLK0_MUX_SHIFT), CLK_SRC_FSYS);
+		writel(readl(CLK_DIV_FSYS1) & ~(0x3FFu << CLK0_DIV_SHIFT), CLK_DIV_FSYS1);
+	}
+	src = (readl(CLK_SRC_FSYS) >> CLK0_MUX_SHIFT) & 0x7;
+	div = ((readl(CLK_DIV_FSYS1) >> CLK0_DIV_SHIFT) & 0x3FF) + 1;
+	rate = src == 0 ? XTAL_HZ : src == MUX_SRC_CPLL ? pll_rate(CLK_CPLL_CON0) : 0;
+	if (!rate)
+		rate = 666000000;	/* what sboot normally leaves */
+	return rate / div / CLKSEL_CIU_DIV(CLKSEL_SDR);
 }
 
-static void emmc_board_init(unsigned off_us)
+static void set_drive(uint32_t reg, unsigned pin, unsigned lv)
+{
+	writel((readl(reg) & ~(3u << (pin * 2))) | (lv << (pin * 2)), reg);
+}
+
+static void emmc_board_init(void)
 {
 	unsigned pin;
 
-	/* eMMC_EN low, bus pins inputs: card fully unpowered */
-	writel(readl(GPK0DAT) & ~(1u << 2), GPK0DAT);
-	exynos_gpio_cfg(GPK0(2), 1, 0);
-	for (pin = 0; pin <= 6; pin++)
-		if (pin != 2)
-			exynos_gpio_cfg(GPK0(pin), 0, 0);
-	for (pin = 3; pin <= 6; pin++)
-		exynos_gpio_cfg(GPK1(pin), 0, 0);
-	udelay(off_us);
-
-	for (pin = 0; pin <= 6; pin++)
-		if (pin != 2)
-			exynos_gpio_cfg(GPK0(pin), 3, 0);
-	for (pin = 3; pin <= 6; pin++)
-		exynos_gpio_cfg(GPK1(pin), 4, 0);
-	writel(0x2AAA, GPK0DRV);
-	writel(0x2AAA, GPK1DRV);
-
-	writel(readl(GPK0DAT) | (1u << 2), GPK0DAT);
-	mdelay(30);
+	for (pin = 0; pin <= 6; pin++) {
+		if (pin == 2)
+			continue;
+		exynos_gpio_cfg(GPC0(pin), 2, 0);
+		set_drive(GPC0_DRV, pin, DRV_LV3);
+	}
+	for (pin = 0; pin <= 3; pin++) {
+		exynos_gpio_cfg(GPC3(pin), 2, 0);
+		set_drive(GPC3_DRV, pin, DRV_LV3);
+	}
+	exynos_gpio_cfg(GPC0(7), 2, 1);		/* RCLK, pull-down */
+	writel(readl(GPC0_DAT) | (1u << 2), GPC0_DAT);
+	exynos_gpio_cfg(GPC0(2), 1, 0);		/* output high */
 }
 
 /* ---- host ------------------------------------------------------------- */
@@ -190,13 +246,19 @@ static int wait_cmd_free(unsigned ms)
 
 static int send_cmd(unsigned cmd, uint32_t arg, unsigned flags, uint32_t *resp)
 {
-	uint32_t reg = cmd | CMD_START, st;
+	uint32_t reg = cmd | CMD_START | CMD_USE_HOLD_REG, st;
 	unsigned i;
 
 	if (wait_cmd_free(1000)) {
 		dprintf(CRITICAL, "mshc: CMD_START stuck\n");
 		return -1;
 	}
+	/* after a write / R1b the card holds DAT0 low while it programs and
+	 * ignores everything but CMD12/CMD13 */
+	if (cmd != 0 && cmd != 12 && cmd != 13)
+		for (i = 0; i < 10000 && (readl(R(MSHCI_STATUS)) & STATUS_DATA_BUSY); i++)
+			udelay(100);
+
 	writel(0xFFFFFFFF, R(MSHCI_RINTSTS));
 	writel(arg, R(MSHCI_CMDARG));
 
@@ -220,10 +282,10 @@ static int send_cmd(unsigned cmd, uint32_t arg, unsigned flags, uint32_t *resp)
 
 	writel(reg, R(MSHCI_CMD));
 
-	for (i = 0; i < 5000; i++) {
+	for (i = 0; i < 100000; i++) {
 		st = readl(R(MSHCI_RINTSTS));
 		if (st & INT_ERR) {
-			writel(st, R(MSHCI_RINTSTS));
+			writel(st & (INT_ERR | INT_CDONE), R(MSHCI_RINTSTS));
 			if (cmd != 1)	/* CMD1 polling may time out benignly */
 				dprintf(INFO, "mshc: cmd%u err 0x%x\n", cmd, st);
 			return -1;
@@ -238,90 +300,137 @@ static int send_cmd(unsigned cmd, uint32_t arg, unsigned flags, uint32_t *resp)
 			}
 			return 0;
 		}
-		udelay(200);
+		udelay(10);
 	}
 	dprintf(CRITICAL, "mshc: cmd%u no CDONE (RINTSTS 0x%x)\n", cmd,
 		readl(R(MSHCI_RINTSTS)));
 	return -1;
 }
 
+/* push the clock registers into the CIU (update-clock pseudo command); a
+ * card wedged busy blocks the normal form: reset and push without wait */
+static int clock_update(void)
+{
+	unsigned i;
+
+	writel(CMD_ONLY_CLK, R(MSHCI_CMD));
+	if (!wait_cmd_free(500))
+		return 0;
+	writel(readl(R(MSHCI_CTRL)) | CTRL_ALL_RESET, R(MSHCI_CTRL));
+	for (i = 0; i < 1000 && (readl(R(MSHCI_CTRL)) & CTRL_ALL_RESET); i++)
+		udelay(10);
+	writel(readl(R(MSHCI_CTRL)) | CTRL_INT_ENABLE, R(MSHCI_CTRL));
+	writel(CMD_START | CMD_SEND_CLK_ONLY, R(MSHCI_CMD));
+	return wait_cmd_free(500);
+}
+
 static int set_clock(uint32_t hz)
 {
 	uint32_t div;
 
-	wait_cmd_free(1000);
+	wait_cmd_free(500);
 	writel(0, R(MSHCI_CLKENA));
-	writel(CMD_ONLY_CLK, R(MSHCI_CMD));
-	if (wait_cmd_free(1000))
+	if (clock_update())
 		return -1;
 
 	div = hz >= card.sclk ? 0 : (card.sclk + 2 * hz - 1) / (2 * hz);
 	if (div > 0xFF)
 		div = 0xFF;
+	writel(0, R(MSHCI_CLKSRC));
 	writel(div, R(MSHCI_CLKDIV));
+	if (clock_update())
+		return -1;
 	writel(1, R(MSHCI_CLKENA));
-	writel(CMD_ONLY_CLK, R(MSHCI_CMD));
-	return wait_cmd_free(1000);
+	return clock_update();
 }
 
-static void prepare_data(unsigned blocks)
+/* Reset FIFO + IDMAC, build the descriptor chain over the bounce buffer and
+ * arm it; the data command that follows starts the transfer. */
+static void prepare_data(bool rd, unsigned blocks, const void *buf)
 {
-	unsigned i;
+	unsigned bytes = blocks * BLOCK_SIZE, n, i, left = bytes;
+	uint32_t *d;
 
-	writel(readl(R(MSHCI_CTRL)) | CTRL_FIFO_RESET, R(MSHCI_CTRL));
-	for (i = 0; i < 1000 && (readl(R(MSHCI_CTRL)) & CTRL_FIFO_RESET); i++)
+	writel(readl(R(MSHCI_CTRL)) | CTRL_FIFO_RESET | CTRL_DMA_RESET, R(MSHCI_CTRL));
+	for (i = 0; i < 1000 && (readl(R(MSHCI_CTRL)) & (CTRL_FIFO_RESET | CTRL_DMA_RESET)); i++)
 		udelay(10);
+	writel(BMOD_SWRESET, R(MSHCI_BMOD));
+
+	if (rd) {
+		arch_invalidate_cache_range((addr_t)dma_bounce, ROUNDUP(bytes, CACHE_LINE));
+	} else {
+		memcpy(dma_bounce, buf, bytes);
+		arch_clean_cache_range((addr_t)dma_bounce, ROUNDUP(bytes, CACHE_LINE));
+	}
+
+	n = (bytes + DESC_BUF_BYTES - 1) / DESC_BUF_BYTES;
+	for (i = 0; i < n; i++) {
+		d = dma_desc + i * 4;
+		d[0] = DES0_OWN | DES0_DIC | DES0_CH | (i == 0 ? DES0_FD : 0);
+		d[1] = left < DESC_BUF_BYTES ? left : DESC_BUF_BYTES;
+		d[2] = (uint32_t)dma_bounce + i * DESC_BUF_BYTES;
+		d[3] = (uint32_t)(dma_desc + (i + 1) * 4);
+		left -= d[1];
+	}
+	d = dma_desc + (n - 1) * 4;
+	d[0] = (d[0] & ~(DES0_CH | DES0_DIC)) | DES0_LD;
+	d[3] = 0;
+	arch_clean_cache_range((addr_t)dma_desc, ROUNDUP(n * 16, CACHE_LINE));
+
+	writel(IDSTS_ALL, R(MSHCI_IDSTS));
+	writel(0, R(MSHCI_IDINTEN));
+	writel((uint32_t)dma_desc, R(MSHCI_DBADDR));
 	writel(0xFFFFFFFF, R(MSHCI_TMOUT));
 	writel(BLOCK_SIZE, R(MSHCI_BLKSIZ));
-	writel(blocks * BLOCK_SIZE, R(MSHCI_BYTCNT));
+	writel((2u << 28) | ((FIFO_DEPTH / 2 - 1) << 16) | (FIFO_DEPTH / 2), R(MSHCI_FIFOTH));
+	writel(bytes, R(MSHCI_BYTCNT));
+	writel(readl(R(MSHCI_CTRL)) | CTRL_USE_IDMAC, R(MSHCI_CTRL));
+	writel(BMOD_ENABLE | BMOD_FB, R(MSHCI_BMOD));
+	writel(1, R(MSHCI_PLDMND));
 }
 
-/* buf must be 4-byte aligned */
-static int xfer_data(bool rd, unsigned blocks, uint32_t *buf)
+static void stop_dma(void)
 {
-	unsigned total = blocks * BLOCK_SIZE / 4, done = 0, idle = 0, cnt;
-	uint32_t st;
+	writel(readl(R(MSHCI_CTRL)) & ~CTRL_USE_IDMAC, R(MSHCI_CTRL));
+	writel(0, R(MSHCI_BMOD));
+	writel(IDSTS_ALL, R(MSHCI_IDSTS));
+}
 
-	while (done < total) {
-		st = readl(R(MSHCI_RINTSTS));
-		if (st & INT_ERR) {
-			writel(st, R(MSHCI_RINTSTS));
-			dprintf(CRITICAL, "mshc: data err 0x%x after %u words\n", st, done);
-			return -1;
-		}
-		cnt = STATUS_FIFO_COUNT(readl(R(MSHCI_STATUS)));
-		if (!rd)
-			cnt = FIFO_DEPTH - cnt;
-		if (!cnt) {
-			if (++idle > 500000) {
-				dprintf(CRITICAL, "mshc: FIFO stalled after %u words\n", done);
-				return -1;
-			}
-			udelay(1);
-			continue;
-		}
-		idle = 0;
-		for (; cnt && done < total; cnt--, done++) {
-			if (rd)
-				buf[done] = readl(R(MSHCI_FIFODAT));
-			else
-				writel(buf[done], R(MSHCI_FIFODAT));
-		}
-	}
+/* wait for DTO + the IDMAC handing the last descriptor back */
+static int xfer_data(bool rd, unsigned blocks, void *buf)
+{
+	unsigned bytes = blocks * BLOCK_SIZE, i;
+	volatile uint32_t *last = dma_desc + ((bytes + DESC_BUF_BYTES - 1) / DESC_BUF_BYTES - 1) * 4;
+	uint32_t st = 0, ids = 0;
+	bool dma_done = false;
 
-	for (idle = 0; idle < 500000; idle++) {
+	for (i = 0; i < 500000; i++) {
 		st = readl(R(MSHCI_RINTSTS));
-		if (st & INT_ERR) {
-			writel(st, R(MSHCI_RINTSTS));
-			return -1;
-		}
+		ids = readl(R(MSHCI_IDSTS));
+		if ((st & INT_ERR) || (ids & IDSTS_ERR))
+			break;
 		if (st & INT_DTO) {
-			writel(st, R(MSHCI_RINTSTS));
-			return 0;
+			arch_invalidate_cache_range((addr_t)last & ~(CACHE_LINE - 1), CACHE_LINE);
+			dma_done = (ids & (rd ? IDSTS_RI : IDSTS_TI)) || !(last[0] & DES0_OWN);
+			if (dma_done)
+				break;
 		}
-		udelay(1);
+		udelay(10);
 	}
-	return -1;
+	writel(st, R(MSHCI_RINTSTS));
+	stop_dma();
+
+	if ((st & INT_ERR) || (ids & IDSTS_ERR) || !(st & INT_DTO) || !dma_done) {
+		dprintf(CRITICAL, "mshc: %s x%u failed RINT %x IDSTS %x TCB %u TBB %u\n",
+			rd ? "read" : "write", blocks, st, ids,
+			readl(R(MSHCI_TCBCNT)), readl(R(MSHCI_TBBCNT)));
+		return -1;
+	}
+	if (rd) {
+		arch_invalidate_cache_range((addr_t)dma_bounce, ROUNDUP(bytes, CACHE_LINE));
+		memcpy(buf, dma_bounce, bytes);
+	}
+	return 0;
 }
 
 /* ---- card ------------------------------------------------------------- */
@@ -347,7 +456,7 @@ static int read_ext_csd(void)
 	uint32_t r[4];
 	uint8_t *b = (uint8_t *)ext;
 
-	prepare_data(1);
+	prepare_data(true, 1, NULL);
 	if (send_cmd(8, 0, F_RESP_SHORT | F_DATA, r) || xfer_data(true, 1, ext))
 		return -1;
 
@@ -359,7 +468,7 @@ static int read_ext_csd(void)
 
 /*
  * 8-bit bus + high-speed timing.  CMD6 SWITCH only writes EXT_CSD mode
- * bytes (no erase: safe with the VYL00M brick bug).  Verified by re-reading
+ * bytes (no erase).  Verified by re-reading
  * EXT_CSD; on any failure we drop back to 1-bit @ TRANSFER_HZ.
  */
 #define EXT_CSD_BUS_WIDTH	183
@@ -442,7 +551,7 @@ static int card_init(void)
 		if (read_ext_csd())
 			return -1;
 	} else {
-		/* not expected on a 16 GB moviNAND */
+		/* not expected on a 32 GB eMMC */
 		dprintf(CRITICAL, "mshc: byte-addressed card not supported\n");
 		return -1;
 	}
@@ -463,9 +572,14 @@ static int host_init(void)
 	if (!fifoth_at_boot)
 		fifoth_at_boot = readl(R(MSHCI_FIFOTH));
 
-	writel(readl(CLKGATE_IP_FSYS) | (1u << 9), CLKGATE_IP_FSYS);
-	writel(readl(CLKSRC_MASK_FSYS) | (1u << 16), CLKSRC_MASK_FSYS);
-	card.sclk = sclk_dwmci_rate();
+	if (!dma_desc) {
+		dma_desc = memalign(4096, 4096);
+		dma_bounce = memalign(4096, DMA_BYTES);
+		if (!dma_desc || !dma_bounce)
+			return -1;
+	}
+
+	card.sclk = emmc_clock_init();
 
 	writel(CTRL_ALL_RESET, R(MSHCI_CTRL));
 	for (i = 0; i < 1000 && (readl(R(MSHCI_CTRL)) & CTRL_ALL_RESET); i++)
@@ -473,8 +587,18 @@ static int host_init(void)
 	if (readl(R(MSHCI_CTRL)) & CTRL_ALL_RESET)
 		return -1;
 
-	writel(1, R(MSHCI_BMOD));	/* IDMAC reset, PIO only */
+	writel(BMOD_SWRESET, R(MSHCI_BMOD));	/* IDMAC off until a data cmd */
 	writel(0, R(MSHCI_BMOD));
+
+	writel(0, R(MSHCI_MPSBEGIN0));		/* eMMCP SMU: bypass */
+	writel(0xFFFFFFFF, R(MSHCI_MPSEND0));
+	writel(MPSCTRL_BYPASS, R(MSHCI_MPSCTRL0));
+
+	/* sboot leaves the DDR bit set; it survives the reset and halves
+	 * every 4/8-bit read */
+	writel(0, R(MSHCI_UHS_REG));
+	writel(CLKSEL_SDR, R(MSHCI_CLKSEL));
+	writel((2u << 28) | ((FIFO_DEPTH / 2 - 1) << 16) | (FIFO_DEPTH / 2), R(MSHCI_FIFOTH));
 	writel(1, R(MSHCI_PWREN));
 	writel(0, R(MSHCI_CTYPE));	/* 1-bit */
 	writel(0xFFFFFFFF, R(MSHCI_TMOUT));
@@ -495,7 +619,7 @@ static int xfer_blocks(bool rd, uint32_t lba, unsigned count, uint32_t *buf)
 		unsigned chunk = count > MAX_CHUNK ? MAX_CHUNK : count;
 		unsigned cmd = rd ? (chunk > 1 ? 18 : 17) : (chunk > 1 ? 25 : 24);
 
-		prepare_data(chunk);
+		prepare_data(rd, chunk, buf);
 		if (send_cmd(cmd, lba, F_RESP_SHORT | F_DATA | (rd ? 0 : F_WRITE), r) ||
 		    xfer_data(rd, chunk, buf)) {
 			if (chunk > 1)
@@ -588,12 +712,12 @@ static uint64_t mshc_capacity(void)
 }
 
 static const struct exynos_mmc_ops mshc_ops = {
-	.name = "eMMC (DW-MSHC)",
+	.name = "eMMC (dw_mmc0)",
 	.block_size = mshc_block_size,
 	.capacity = mshc_capacity,
 	.read = mshc_read,
 	.write = mshc_write,
-	.erase = NULL,	/* brick bug: never erase */
+	.erase = NULL,	/* fastboot erase writes zeros through aboot instead */
 };
 
 void exynos_mshc_init(void)
@@ -602,7 +726,7 @@ void exynos_mshc_init(void)
 	time_t t0 = current_time();
 
 	for (attempt = 0; attempt < 2; attempt++) {
-		emmc_board_init(attempt ? 1000000 : 100000);
+		emmc_board_init();
 		if (host_init()) {
 			dprintf(CRITICAL, "mshc: host init failed\n");
 			continue;
@@ -611,7 +735,7 @@ void exynos_mshc_init(void)
 			dprintf(CRITICAL, "mshc: card init attempt %u failed\n", attempt);
 			continue;
 		}
-		dprintf(INFO, "mshc: eMMC ready in %u ms (sclk %u Hz, %u-bit, CLKDIV %u)\n",
+		dprintf(INFO, "mshc: eMMC ready in %u ms (ciu %u Hz, %u-bit, CLKDIV %u)\n",
 			(unsigned)(current_time() - t0), card.sclk, card.width,
 			readl(R(MSHCI_CLKDIV)));
 		exynos_mmc_register(&mshc_ops);

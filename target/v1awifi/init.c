@@ -51,6 +51,9 @@ void target_init(void)
 	gpiol_direction_input(key_desc(GPIO_POWER));
 	gpiol_direction_input(key_desc(GPIO_HOME));
 	keys_init();
+
+	/* eMMC before lk2nd/aboot look for partitions */
+	exynos_mshc_init();
 }
 
 int target_volume_up(void)

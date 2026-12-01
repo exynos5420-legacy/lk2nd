@@ -40,6 +40,7 @@ OBJS += \
 	$(LOCAL_DIR)/fbcon_early.o \
 	$(LOCAL_DIR)/gic.o \
 	$(LOCAL_DIR)/mmc_wrapper.o \
+	$(LOCAL_DIR)/mshc.o \
 	$(LOCAL_DIR)/udc-dwc3.o \
 	$(LOCAL_DIR)/platform.o \
 	$(LOCAL_DIR)/qcom_compat.o \

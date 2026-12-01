@@ -30,7 +30,7 @@ uint32_t board_pmic_target(uint8_t num_ent) { return 0; }
 
 uint32_t board_soc_version(void)
 {
-	/* CHIPID: 0x4321xxxx, low byte = main/sub revision */
+	/* CHIPID: 0xE5420xxx, low byte = main/sub revision */
 	return readl(EXYNOS_CHIPID_BASE) & 0xFF;
 }
 
@@ -41,8 +41,8 @@ uint32_t get_ddr_start(void)
 
 uint64_t smem_get_ddr_size(void)
 {
-	/* 4 x 256 MiB banks reported by sboot's ATAG_MEM */
-	return 0x40000000ULL;
+	/* 3 GiB, minus what sboot keeps at the top */
+	return EXYNOS_DRAM_SIZE;
 }
 
 size_t smem_get_hw_platform_name(void *buf, uint32 buf_size)
