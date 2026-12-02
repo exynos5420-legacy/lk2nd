@@ -5818,7 +5818,11 @@ normal_boot:
 
 		if (target_is_emmc_boot())
 		{
-			if(detect_android_from_mmc() && emmc_recovery_init())
+			/*
+			 * lk2nd keeps "boot" empty, so detect_android_from_mmc() is false:
+			 * always read the BCB from misc (boot-recovery / boot-fastboot).
+			 */
+			if(emmc_recovery_init())
 				dprintf(ALWAYS,"error in emmc_recovery_init\n");
 			if(target_use_signed_kernel())
 			{

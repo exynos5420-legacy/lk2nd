@@ -425,8 +425,8 @@ int _emmc_recovery_init(void)
 		boot_into_recovery = 1;
 	}
 
-	if (target_dynamic_partition_supported() &&
-		!strcmp(msg->command, RECOVERY_BOOT_FASTBOOT_CMD)) {
+	/* userspace fastboot (fastbootd) lives in recovery */
+	if (!strcmp(msg->command, RECOVERY_BOOT_FASTBOOT_CMD)) {
 		boot_into_recovery = 1;
 	}
 
