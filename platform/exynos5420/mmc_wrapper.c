@@ -17,7 +17,7 @@
 static const struct exynos_mmc_ops *ops;
 
 /*
- * Samsung names its GPT partitions after the PIT (BOOT, SYSTEM, ...).
+ * GPT partitions use Samsung-style names (BOOT, SYSTEM = super, ...).
  * Give the ones with a standard Android role the names aboot/lk2nd and
  * fastboot expect.  BOOT -> "boot": lk2nd then splits off its own first
  * MiB ("lk2nd", the boot image sboot loads) and boot.img lives behind it.
@@ -27,10 +27,10 @@ static const struct {
 } part_alias[] = {
 	{ "BOOT",	"boot" },
 	{ "RECOVERY",	"recovery" },
-	{ "CACHE",	"cache" },
 	{ "SYSTEM",	"system" },
 	{ "USERDATA",	"userdata" },
-	{ "OTA",	"misc" },	/* bootloader message (BCB), 1 MiB */
+	{ "MISC",	"misc" },	/* bootloader message (BCB), 4 MiB */
+	{ "METADATA",	"metadata" },
 };
 
 static void alias_partitions(void)
