@@ -131,8 +131,18 @@ static void opt_recovery(void)
 	boot_into_recovery = 1;
 	cmd_continue(NULL, NULL, 0);
 }
-static void opt_bootloader(void) { reboot_device(FASTBOOT_MODE); }
-static void opt_edl(void)        { reboot_device(EMERGENCY_DLOAD); }
+static void opt_fastbootd(void)
+{
+	extern unsigned boot_into_recovery;
+	extern int send_recovery_fastboot(void);
+
+	/* fastbootd lives in recovery: leave it the BCB, then boot recovery */
+	send_recovery_fastboot();
+	boot_into_recovery = 1;
+	cmd_continue(NULL, NULL, 0);
+}
+/* Exynos has no EDL; the bootloader here is sboot's download (Odin) mode */
+static void opt_bootloader(void) { reboot_device(NORMAL_DLOAD); }
 static void opt_shutdown(void)   { shutdown_device(); }
 
 static struct {
@@ -143,8 +153,8 @@ static struct {
 	{ "  Reboot  ", GREEN,  opt_reboot },
 	{ " Continue ", WHITE,  opt_continue },
 	{ " Recovery ", ORANGE, opt_recovery },
+	{ "Fastbootd ", ORANGE, opt_fastbootd },
 	{ "Bootloader", ORANGE, opt_bootloader },
-	{ "    EDL   ", RED,    opt_edl },
 	{ " Shutdown ", RED,    opt_shutdown },
 };
 

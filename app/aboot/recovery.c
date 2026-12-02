@@ -374,6 +374,19 @@ static int emmc_get_recovery_msg(struct recovery_message *in)
 	return 0;
 }
 
+/* BCB for userspace fastboot: recovery starts fastbootd ("--fastboot") */
+int send_recovery_fastboot(void)
+{
+	struct recovery_message msg;
+
+	memset(&msg, 0, sizeof(msg));
+	strlcpy(msg.command, RECOVERY_BOOT_FASTBOOT_CMD, sizeof(msg.command));
+	strlcpy(msg.recovery, "recovery\n--fastboot\n", sizeof(msg.recovery));
+	if (target_is_emmc_boot())
+		return emmc_set_recovery_msg(&msg);
+	return set_recovery_message(&msg);
+}
+
 /* Generic funcition to write misc commands. */
 int send_recovery_cmd(const char *command)
 {
