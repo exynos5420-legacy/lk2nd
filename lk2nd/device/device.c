@@ -231,7 +231,16 @@ unsigned char *lk2nd_device_update_cmdline(const char *cmdline, enum boot_type b
 #if WITH_LK2ND_DEVICE_2ND
 	unsigned char *new_cmdline = NULL;
 	if (lk2nd_dev.cmdline) {
-		new_cmdline = concat_cmdline(cmdline, lk2nd_dev.cmdline);
+		/*
+		 * The previous bootloader's cmdline (Samsung sboot: console=ram,
+		 * sec_debug.*, vmalloc=, oops=panic, androidboot.hardware=...)
+		 * only makes sense for downstream ATAG kernels. Mainline kernels
+		 * boot with a DTB and get just their own cmdline.
+		 */
+		if (boot_type & (BOOT_ATAGS_COPY | BOOT_LK2ND))
+			new_cmdline = concat_cmdline(cmdline, lk2nd_dev.cmdline);
+		else
+			new_cmdline = (unsigned char *)strdup(cmdline);
 #ifdef ANDROID_USES_RECOVERY_AS_BOOT
 		if ((boot_type & BOOT_ANDROID) && !(boot_type & BOOT_ANDROID_RECOVERY)) {
 			new_cmdline = concat_cmdline(new_cmdline, "androidboot.force_normal_boot=1");
