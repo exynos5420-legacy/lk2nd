@@ -55,7 +55,7 @@ static void early_console(void)
 
 	exynos_fb_discover(&fb);
 	exynos_fbcon_set_color(0xFF00FF00);
-	dprintf(ALWAYS, "lk2nd-v1awifi: panel console up\n");
+	dprintf(ALWAYS, "lk2nd-exynos5420: panel console up\n");
 	exynos_fbcon_set_color(0xFFFFFFFF);
 	dprintf(ALWAYS, "fb: %ux%u %ubpp @ 0x%08x-0x%08x (win%u wincon=0x%08x)\n",
 		fb.width, fb.height, fb.bpp, fb.base, fb.end, fb.window,

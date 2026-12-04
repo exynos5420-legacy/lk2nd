@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * Samsung Galaxy Note Pro 12.2 SM-P900 (v1awifi, Exynos5420) target hooks
+ * Exynos5420 Samsung tablets (SM-P900 v1awifi, SM-T805 chagalllte) target hooks
  * for aboot/lk2nd.
  */
 #include <debug.h>
@@ -17,7 +17,7 @@
 #include "../../lk2nd/device/device.h"
 #include "../../platform/exynos5420/exynos5420.h"
 
-/* Keys (all active low), from exynos5420-galaxy-tab-pro-common.dtsi */
+/* Keys (all active low), shared by the whole family: exynos5420-galaxy-tab-common.dtsi */
 #define GPIO_VOL_UP	EXYNOS_GPIO(1, 0xC00, 2)	/* GPX0(2) */
 #define GPIO_VOL_DOWN	EXYNOS_GPIO(1, 0xC00, 3)	/* GPX0(3) */
 #define GPIO_POWER	EXYNOS_GPIO(1, 0xC40, 2)	/* GPX2(2) */
@@ -44,7 +44,7 @@ void target_early_init(void)
 
 void target_init(void)
 {
-	dprintf(INFO, "target_init: Samsung Galaxy Note Pro 12.2 SM-P900\n");
+	dprintf(INFO, "target_init: %s\n", lk2nd_dev.model ? lk2nd_dev.model : "Exynos5420 Samsung");
 
 	gpiol_direction_input(key_desc(GPIO_VOL_UP));
 	gpiol_direction_input(key_desc(GPIO_VOL_DOWN));

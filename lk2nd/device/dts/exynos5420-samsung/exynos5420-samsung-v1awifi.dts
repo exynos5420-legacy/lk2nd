@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+
+#include "exynos5420-samsung-galaxy-tab.dtsi"
+
+&lk2nd {
+	model = "Samsung Galaxy Note Pro 12.2 (SM-P900)";
+	compatible = "samsung,v1awifi";
+	/* kernel DTB to pick from a boot image with several appended DTBs */
+	lk2nd,dtb-files = "exynos5420-v1a-wifi";
+
+	/*
+	 * sboot hands over a FIMD1 video-mode panel (2560x1600) and names its
+	 * variant with lcdtype= (-> "samsung-lcdtype-<n>"); 0 on this unit.
+	 */
+	panel {
+		compatible = "samsung,v1awifi-panel", "lk2nd,panel";
+
+		samsung-lcdtype-0 {
+			compatible = "samsung,v1awifi-panel";
+		};
+	};
+};

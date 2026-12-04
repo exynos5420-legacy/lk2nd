@@ -1,9 +1,9 @@
-# top level project rules for the Samsung Galaxy Note Pro 12.2 SM-P900
-# (v1awifi, Exynos5420)
+# top level project rules for the Exynos5420 Samsung tablets (SM-P900
+# v1awifi, SM-T805 chagalllte)
 #
 LOCAL_DIR := $(GET_LOCAL_DIR)
 
-TARGET := v1awifi
+TARGET := exynos5420-samsung
 
 MODULES += app/aboot
 

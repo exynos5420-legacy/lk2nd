@@ -1,28 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
-/dts-v1/;
-
+/*
+ * Shared by the Exynos5420 Galaxy Tab family (galaxy-tab-common in the
+ * mainline kernel): SM-P900 v1awifi, SM-T800/T805 chagall.
+ */
 #include <skeleton32.dtsi>
 #include <lk2nd.dtsi>
 #include <dt-bindings/lk2nd/gpio-exynos.h>
 
 &lk2nd {
-	model = "Samsung Galaxy Note Pro 12.2 (SM-P900)";
-	compatible = "samsung,v1awifi";
-	/* kernel DTB to pick from a boot image with several appended DTBs */
-	lk2nd,dtb-files = "exynos5420-v1a-wifi";
-
-	/*
-	 * sboot hands over a FIMD1 video-mode panel (2560x1600) and names its
-	 * variant with lcdtype= (-> "samsung-lcdtype-<n>"); 0 on this unit.
-	 */
-	panel {
-		compatible = "samsung,v1awifi-panel", "lk2nd,panel";
-
-		samsung-lcdtype-0 {
-			compatible = "samsung,v1awifi-panel";
-		};
-	};
-
 	/* GPIO block 1 = pinctrl_0 (0x13400000), see platform iomap.h */
 	gpio-keys {
 		compatible = "gpio-keys";

@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+
+#include "exynos5420-samsung-galaxy-tab.dtsi"
+
+&lk2nd {
+	model = "Samsung Galaxy Tab S 10.5 LTE (SM-T805)";
+	compatible = "samsung,chagall-lte";
+	lk2nd,dtb-files = "exynos5420-chagall-lte";
+
+	/*
+	 * sboot hands over the AMOLED (MIPI-DSI, 2560x1600) already running on
+	 * FIMD1 window 0 at 0x67000000, lcdtype=5410823 (0x529007) on this unit.
+	 */
+	panel {
+		compatible = "samsung,chagall-panel", "lk2nd,panel";
+
+		samsung-lcdtype-5410823 {
+			compatible = "samsung,chagall-panel";
+		};
+	};
+};

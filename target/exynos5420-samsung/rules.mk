@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Samsung Galaxy Note Pro 12.2 SM-P900 (v1awifi, Exynos5420)
+# Exynos5420 Samsung tablets: SM-P900 v1awifi, SM-T805 chagalllte
 LOCAL_DIR := $(GET_LOCAL_DIR)
 
 PLATFORM := exynos5420
