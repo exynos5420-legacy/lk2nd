@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * Continuous splash on Samsung Exynos4 FIMD: take over the window the
- * bootloader (sboot) left scanning out.  FIMD is a video-mode controller, so
- * there is nothing to trigger: writes to the buffer show up on the next
- * frame.  Discovery: platform/exynos4/fbcon_early.c.
+ * Continuous splash on Samsung Exynos FIMD: take over the window the
+ * bootloader (sboot) left scanning out.  In video mode writes to the buffer
+ * show up on the next frame.  Command-mode (i80 / MIPI-DSI command) panels,
+ * e.g. the SM-T805 AMOLED, need a frame trigger after each update; the
+ * platform provides exynos_fb_cmd_mode()/exynos_fb_trigger() for that.
+ * Discovery: platform/exynos{4,5420}/fbcon_early.c.
  */
 #include <debug.h>
 #include <dev/fbcon.h>
+#include <kernel/event.h>
+#include <kernel/thread.h>
 
 #include "cont-splash.h"
 
@@ -17,6 +21,8 @@ struct exynos_fb {
 	uint32_t wincon;
 };
 int exynos_fb_discover(struct exynos_fb *out);
+int exynos_fb_cmd_mode(void);
+void exynos_fb_trigger(void);
 
 bool mdp_read_pipe_config(struct fbcon_config *fb)
 {
@@ -37,8 +43,54 @@ bool mdp_read_pipe_config(struct fbcon_config *fb)
 	return true;
 }
 
+__WEAK int exynos_fb_cmd_mode(void)
+{
+	return 0;
+}
+
+__WEAK void exynos_fb_trigger(void)
+{
+}
+
+static event_t refresh_event;
+
+/*
+ * fbcon_flush() calls update_start() for every printed line, before it
+ * cleans the cache: coalesce in a thread, trigger at most ~50 Hz, after the
+ * caller had time to finish drawing.
+ */
+static int fimd_refresh_loop(void *data)
+{
+	while (true) {
+		event_wait(&refresh_event);
+		thread_sleep(20);
+		exynos_fb_trigger();
+	}
+	return 0;
+}
+
+static void fimd_signal_refresh(void)
+{
+	event_signal(&refresh_event, false);
+}
+
 bool mdp_setup_refresh(struct fbcon_config *fb)
 {
+	thread_t *thr;
+
+	if (!exynos_fb_cmd_mode())
+		return true;
+
+	dprintf(INFO, "cont-splash: FIMD i80 command mode, SW frame trigger\n");
+	event_init(&refresh_event, false, EVENT_FLAG_AUTOUNSIGNAL);
+	thr = thread_create("display-refresh", fimd_refresh_loop, fb,
+			    HIGH_PRIORITY, DEFAULT_STACK_SIZE);
+	if (!thr) {
+		dprintf(CRITICAL, "Failed to create display-refresh thread\n");
+		return true;
+	}
+	thread_resume(thr);
+	fb->update_start = fimd_signal_refresh;
 	return true;
 }
 

@@ -25,6 +25,18 @@ extern unsigned font5x12[];	/* dev/fbcon/font5x12.h, via dev/fbcon */
 #define S3C_WINCON(x)		(0x0020 + ((x) * 4))
 #define S3C_VIDADD0B0(x)	(0x00A0 + ((x) * 8))
 #define S3C_VIDADD1B0(x)	(0x00D0 + ((x) * 8))
+/*
+ * CPU (i80) interface: the SM-T805 AMOLED runs in MIPI-DSI command mode, so
+ * FIMD only sends a frame when triggered (sboot arms the TE hardware trigger
+ * and sends its logo once).  Exynos5 keeps TRIGCON in the timing block at
+ * +0x20000; TRGMODE + SWTRGCMD (self-clearing) push one frame.
+ */
+#define S3C_I80IFCONA0		0x01B0
+#define S3C_I80IF_EN		(1 << 0)
+#define EXYNOS5_TIMING_BASE	0x20000
+#define S3C_TRIGCON		0x01A4
+#define S3C_TRGMODE_ENABLE	(1 << 0)
+#define S3C_SWTRGCMD_ENABLE	(1 << 1)
 
 #define FONT_W		5
 #define FONT_H		12
@@ -177,6 +189,21 @@ static void draw_glyph(unsigned col, unsigned row, char ch)
 	}
 }
 
+int exynos_fb_cmd_mode(void)
+{
+	return !!(readl(EXYNOS_FIMD1_BASE + S3C_I80IFCONA0) & S3C_I80IF_EN);
+}
+
+/* Push the current buffer to a command-mode panel (no-op in video mode) */
+void exynos_fb_trigger(void)
+{
+	uint32_t trig = EXYNOS_FIMD1_BASE + EXYNOS5_TIMING_BASE + S3C_TRIGCON;
+
+	if (!exynos_fb_cmd_mode())
+		return;
+	writel(readl(trig) | S3C_TRGMODE_ENABLE | S3C_SWTRGCMD_ENABLE, trig);
+}
+
 static void new_line(void)
 {
 	cx = 0;
@@ -186,6 +213,7 @@ static void new_line(void)
 	fill_rows(EARLY_DEBUG_ROWS + cy * CELL_H, CELL_H, bg);
 	if (cy + 1 < rows)
 		fill_rows(EARLY_DEBUG_ROWS + (cy + 1) * CELL_H, 2, mark);
+	exynos_fb_trigger();
 }
 
 void exynos_fbcon_putc(char c)
