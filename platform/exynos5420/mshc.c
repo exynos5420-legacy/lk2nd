@@ -255,9 +255,14 @@ static int send_cmd(unsigned cmd, uint32_t arg, unsigned flags, uint32_t *resp)
 	}
 	/* after a write / R1b the card holds DAT0 low while it programs and
 	 * ignores everything but CMD12/CMD13 */
-	if (cmd != 0 && cmd != 12 && cmd != 13)
-		for (i = 0; i < 10000 && (readl(R(MSHCI_STATUS)) & STATUS_DATA_BUSY); i++)
+	/* eMMC internal garbage collection can hold busy for seconds during long
+	 * sequential writes (big fastboot images): allow 10 s, not 1 s */
+	if (cmd != 0 && cmd != 12 && cmd != 13) {
+		for (i = 0; i < 100000 && (readl(R(MSHCI_STATUS)) & STATUS_DATA_BUSY); i++)
 			udelay(100);
+		if (i == 100000)
+			dprintf(CRITICAL, "mshc: cmd%u: DAT0 still busy after 10 s\n", cmd);
+	}
 
 	writel(0xFFFFFFFF, R(MSHCI_RINTSTS));
 	writel(arg, R(MSHCI_CMDARG));
@@ -440,13 +445,18 @@ static int wait_tran(void)
 	uint32_t r[4] = { 0 };
 	unsigned i;
 
-	for (i = 0; i < 1000; i++) {
+	/* programming after a write: normally < 100 ms, but GC on long sequential
+	 * writes can take several seconds (1 s here used to fail big flashes) */
+	for (i = 0; i < 15000; i++) {
 		if (!send_cmd(13, (uint32_t)card.rca << 16, F_RESP_SHORT, r) &&
-		    R1_STATE(r[0]) == 4)
+		    R1_STATE(r[0]) == 4) {
+			if (i >= 1000)
+				dprintf(INFO, "mshc: card busy %u ms\n", i);
 			return 0;
+		}
 		mdelay(1);
 	}
-	dprintf(CRITICAL, "mshc: card not in tran (0x%x)\n", r[0]);
+	dprintf(CRITICAL, "mshc: card not in tran after 15 s (0x%x)\n", r[0]);
 	return -1;
 }
 

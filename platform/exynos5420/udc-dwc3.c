@@ -1146,9 +1146,13 @@ int udc_request_cancel(struct udc_endpoint *ept, struct udc_request *req)
 static struct udc_device dev_copy;
 static char str_manufacturer[64], str_product[64], str_serial[64];
 
+void exynos5420_muic_usb(void);
+
 int udc_init(struct udc_device *devinfo)
 {
 	uint8_t *pool;
+
+	exynos5420_muic_usb();
 
 	dev_copy = *devinfo;
 	strlcpy(str_manufacturer, devinfo->manufacturer ?: "", sizeof(str_manufacturer));
